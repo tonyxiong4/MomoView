@@ -8,7 +8,7 @@ Windows 便携图片 + 视频综合浏览器，替代系统自带的「照片」
 
 ## 下载便携版
 
-到 [Releases](https://github.com/tonyxiong4/MomoView/releases) 下载 `MomoView-v1.1.0-正式版-便携版.zip`，解压到任意位置（比如 D 盘），双击文件夹里的 `MomoView.exe` 即可。整个文件夹约 290 MB（含 .NET 运行时和视频引擎），请保持文件夹完整，不要单独把 exe 拷走用（建快捷方式可以）。
+到 [Releases](https://github.com/tonyxiong4/MomoView/releases) 下载 `MomoView-v1.1.0-portable.zip`，解压到任意位置（比如 D 盘），双击文件夹里的 `MomoView.exe` 即可。整个文件夹约 290 MB（含 .NET 运行时和视频引擎），请保持文件夹完整，不要单独把 exe 拷走用（建快捷方式可以）。
 
 - **首次运行 SmartScreen**：程序没有代码签名，Windows 可能弹出「Windows 已保护你的电脑」。点「更多信息」→「仍要运行」即可，同一版本只弹这一次。
 - **设为默认打开方式**：首次启动会询问；也可以在程序右上角菜单里点「设为默认打开方式」。之后 `.jfif`、`.jpg`、`.cr2`、`.mp4` 等文件双击直接用桃映打开。只有你主动点击时才会写用户级文件关联。
