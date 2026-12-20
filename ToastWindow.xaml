@@ -1,0 +1,24 @@
+<Window x:Class="MomoView.ToastWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="桃映提示" SizeToContent="WidthAndHeight" MaxWidth="440"
+        WindowStyle="None" ResizeMode="NoResize"
+        AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" ShowActivated="False"
+        Focusable="False">
+    <!-- 视频短暂提示（v0.8.0）：替代 mpv 默认 OSD 大白字。
+         独立顶层小窗（airspace 同胶囊套路），小号半透明胶囊，
+         顶部居中，2 秒淡出；WS_EX_NOACTIVATE + WS_EX_TRANSPARENT
+         点击穿透，不抢焦点、不挡画面操作。解码器/分辨率/硬解
+         这类调试信息不再上画面，进 EXIF/详情面板。 -->
+    <Border Margin="8" Background="{StaticResource CapsuleBrush}" CornerRadius="14"
+            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+            Padding="16,8">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.4" Color="Black"/>
+        </Border.Effect>
+        <TextBlock x:Name="ToastText" FontSize="13"
+                   Foreground="{StaticResource TextBrush}"
+                   TextAlignment="Center" TextWrapping="Wrap"/>
+    </Border>
+</Window>

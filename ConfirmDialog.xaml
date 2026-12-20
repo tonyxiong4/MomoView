@@ -1,0 +1,42 @@
+<Window x:Class="MomoView.ConfirmDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="桃映 MomoView" Width="440" SizeToContent="Height"
+        WindowStyle="None" ResizeMode="NoResize"
+        AllowsTransparency="True" Background="Transparent"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <!-- 窗口内居中确认框（v0.8.0）：首次启动默认打开方式询问
+         不再用系统 MessageBox（会跑到屏幕角落/半截在窗口外），
+         改 Owner=主窗口、CenterOwner 的深色对话框，风格与
+         胶囊一致。 -->
+    <Border Margin="10" Background="{StaticResource PanelBrush}" CornerRadius="16"
+            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+            Padding="24,20">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="20" ShadowDepth="3" Opacity="0.5" Color="Black"/>
+        </Border.Effect>
+        <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                <TextBlock Text="桃映" FontSize="16" FontWeight="Bold"
+                           Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
+                <Ellipse Width="6" Height="6" Fill="{StaticResource BrassBrush}"
+                         VerticalAlignment="Bottom" Margin="3,0,0,5"/>
+                <TextBlock x:Name="TitleText" FontSize="13"
+                           Foreground="{StaticResource MutedBrush}"
+                           VerticalAlignment="Center" Margin="10,2,0,0"/>
+            </StackPanel>
+            <TextBlock x:Name="MessageText" FontSize="13" LineHeight="20"
+                       Foreground="{StaticResource TextBrush}"
+                       TextWrapping="Wrap"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                        Margin="0,20,0,0">
+                <Button x:Name="NoButton" Content="不用了" Padding="18,0"
+                        Margin="0,0,10,0" Click="No_Click"/>
+                <Button x:Name="YesButton" Content="设为默认" Padding="18,0"
+                        Background="{StaticResource PanelHoverBrush}"
+                        BorderBrush="{StaticResource BrassBrush}" BorderThickness="1"
+                        Click="Yes_Click"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

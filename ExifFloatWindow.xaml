@@ -1,0 +1,17 @@
+<Window x:Class="MomoView.ExifFloatWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="桃映文件信息" Width="300" Height="600"
+        WindowStyle="None" ResizeMode="NoResize"
+        AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" ShowActivated="False"
+        Focusable="False">
+    <!-- 全屏 EXIF 悬浮层（v1.0.1 自审发现：停靠列在全屏出现同样
+         挤压画面，与缩略图条同类问题）。独立顶层窗盖画面右侧，
+         不参与布局；不透明 Panel 底（文字可读，v0.8.0 定案）；
+         WS_EX_NOACTIVATE 不抢焦点（钩子前台判定认主窗口）。
+         内容是主窗口 ExifScroll 本体迁入，退出全屏迁回停靠列。 -->
+    <Border x:Name="ExifHost" Background="{StaticResource PanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="1,0,0,0" Padding="18,16"/>
+</Window>

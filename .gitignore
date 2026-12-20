@@ -1,0 +1,19 @@
+# 构建产物
+bin/
+obj/
+publish/
+native/
+
+# 便携版运行时数据与缓存
+Data/
+Cache/
+
+# 打包与日志
+*.zip
+*.7z
+*.log
+*.pdb
+
+# 本地文件
+*.user
+.vs/

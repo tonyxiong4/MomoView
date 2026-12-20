@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>桃映 MomoView v0.5 界面设计稿</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei UI","Noto Sans CJK SC",sans-serif}
+  body{background:#0B0F0D;color:#F2F0E9;padding:28px}
+  .note{color:#9AA8A0;font-size:13px;margin-bottom:14px}
+  .note b{color:#F2A7B8}
+  .win{width:1224px;background:#101613;border:1px solid #2E3B34;border-radius:12px;overflow:hidden}
+  .topbar{height:44px;background:#1C2420;border-bottom:1px solid #2E3B34;display:flex;align-items:center;padding:0 16px;gap:4px}
+  .logo{color:#F2A7B8;font-size:16px;font-weight:700}
+  .ver{color:#9AA8A0;font-size:12px;margin:2px 20px 0 6px}
+  .tbtn{height:36px;padding:0 12px;border-radius:8px;display:flex;align-items:center;gap:6px;font-size:13px;color:#F2F0E9}
+  .tbtn.checked{background:#27332C;box-shadow:inset 0 0 0 1px #F2A7B8}
+  .tbtn svg{width:16px;height:16px;stroke:#F2F0E9;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .fname{margin-left:auto;color:#9AA8A0;font-size:12px}
+  .stage{display:flex}
+  .viewer{flex:1;background:#0B0F0D;position:relative;height:560px}
+  .photo{position:absolute;inset:0;background:linear-gradient(180deg,#2b3a4a 0%,#7d8fa3 42%,#d9c9b8 62%,#4a5548 100%)}
+  .photo svg{position:absolute;inset:0;width:100%;height:100%}
+  .capsule{position:absolute;left:50%;transform:translateX(-50%);bottom:20px;width:680px;
+    background:rgba(26,33,30,.9);border:1px solid #2E3B34;border-radius:18px;padding:12px 18px;
+    box-shadow:0 10px 28px rgba(0,0,0,.5)}
+  .seekrow{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+  .time{color:#9AA8A0;font-size:12px;min-width:42px}
+  .time.r{text-align:right}
+  .track{flex:1;height:24px;display:flex;align-items:center;position:relative}
+  .track .rail{height:4px;border-radius:2px;background:#33413A;width:100%}
+  .track .done{position:absolute;left:0;height:4px;border-radius:2px;background:#F2A7B8;width:38%}
+  .track .knob{position:absolute;left:38%;width:14px;height:14px;border-radius:50%;background:#F2A7B8;border:2px solid #0B0F0D;transform:translateX(-7px)}
+  .ctlrow{display:flex;align-items:center}
+  .grp{display:flex;align-items:center;flex:1}
+  .grp.c{justify-content:center;flex:0 0 auto}
+  .grp.r{justify-content:flex-end}
+  .ibtn{width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;position:relative}
+  .ibtn svg{width:18px;height:18px;stroke:#F2F0E9;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .ibtn .fill{fill:#F2F0E9;stroke:none}
+  .ibtn .n10{position:absolute;font-size:11px;margin-top:2px}
+  .play{width:36px;height:36px;border-radius:50%;background:#F2F0E9;display:flex;align-items:center;justify-content:center;margin:0 8px}
+  .play svg{width:16px;height:16px;fill:#101613}
+  .vol{width:64px;margin-left:4px}
+  .speed{font-size:12px;padding:0 8px;min-width:44px;text-align:center}
+  .exif{width:300px;background:#1C2420;border-left:1px solid #2E3B34;padding:16px 18px}
+  .exif h3{font-size:13px;margin-bottom:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .exif .h{color:#C6A15B;font-size:12px;margin:14px 0 8px;letter-spacing:2px}
+  .exif .row{display:flex;margin-bottom:6px;font-size:13px}
+  .exif .k{width:72px;color:#9AA8A0;font-size:12px;flex:0 0 72px}
+  .strip{height:118px;background:#1C2420;border-top:1px solid #2E3B34;display:flex;align-items:center;gap:8px;padding:0 12px;overflow:hidden}
+  .thumb{width:128px;height:88px;border-radius:8px;background:#101613;border:1px solid #2E3B34;flex:0 0 auto;position:relative;overflow:hidden}
+  .thumb.sel{border:2px solid #F2A7B8}
+  .thumb .ph{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#9AA8A0;gap:2px}
+  .thumb .ph .tri{font-size:16px}
+  .thumb .ph .nm{font-size:11px;max-width:112px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .thumb img.grad{width:100%;height:100%}
+  .g1{background:linear-gradient(160deg,#8fa5b8,#d9c9b8)}
+  .g2{background:linear-gradient(160deg,#5d7263,#c9d4c2)}
+  .g3{background:linear-gradient(160deg,#b8a58f,#e8dcc8)}
+  .menu{position:absolute;right:330px;bottom:150px;width:230px;background:#1C2420;border:1px solid #2E3B34;border-radius:10px;padding:4px;box-shadow:0 12px 32px rgba(0,0,0,.55)}
+  .mi{display:flex;align-items:center;height:34px;padding:0 8px;border-radius:6px;font-size:13px}
+  .mi .ck{width:24px;color:#F2A7B8;font-size:12px}
+  .mi .gest{margin-left:auto;color:#9AA8A0;font-size:12px}
+  .mi:hover,.mi.hov{background:#27332C}
+  .sep{height:1px;background:#2E3B34;margin:4px 8px}
+  .tokens{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+  .tok{display:flex;align-items:center;gap:6px;font-size:11px;color:#9AA8A0}
+  .sw{width:18px;height:18px;border-radius:5px;border:1px solid #2E3B34}
+</style></head><body>
+<div class="note"><b>桃映 MomoView v0.5 界面设计稿</b>（HTML 渲染，非实机截图）· 深墨绿底 + 鼠尾草灰 + 桃 MOMO 粉强调 + 黄铜细线 · 胶囊以 IINA 为参照，播放键白色实心圆</div>
+<div class="win">
+  <div class="topbar">
+    <span class="logo">桃映</span><span class="ver">MomoView v0.5</span>
+    <span class="tbtn"><svg viewBox="0 0 24 24"><path d="M7,3.5 H14 L18,7.5 V20.5 H7 Z M14,3.5 V7.5 H18"/></svg>打开</span>
+    <span class="tbtn"><svg viewBox="0 0 24 24"><path d="M4,4 H10.5 V10.5 H4 Z M13.5,4 H20 V10.5 H13.5 Z M4,13.5 H10.5 V20 H4 Z M13.5,13.5 H20 V20 H13.5 Z"/></svg>缩略图墙</span>
+    <span class="tbtn checked"><svg viewBox="0 0 24 24"><path d="M12,4 A8,8 0 1,0 12,20 A8,8 0 1,0 12,4 M12,11 V16.5 M12,7.6 V7.7"/></svg>EXIF</span>
+    <span class="tbtn"><svg viewBox="0 0 24 24"><path d="M4.5,7 H19.5 M4.5,12 H19.5 M4.5,17 H19.5"/></svg></span>
+    <span class="fname">4K_HEVC_10秒.mp4&nbsp;&nbsp;&nbsp;3 / 12</span>
+  </div>
+  <div class="stage">
+    <div class="viewer">
+      <div class="photo">
+        <svg viewBox="0 0 924 560" preserveAspectRatio="none">
+          <circle cx="700" cy="150" r="46" fill="#f4e3c2" opacity="0.9"/>
+          <path d="M0,430 L240,210 L420,360 L560,240 L760,400 L924,300 L924,560 L0,560 Z" fill="#3d4a42"/>
+          <path d="M0,490 L300,340 L520,450 L720,370 L924,460 L924,560 L0,560 Z" fill="#2c362f"/>
+        </svg>
+      </div>
+      <div class="menu">
+        <div class="mi hov"><span class="ck"></span>暂停<span class="gest">空格</span></div>
+        <div class="mi"><span class="ck"></span>快退 10 秒</div>
+        <div class="mi"><span class="ck"></span>快进 10 秒</div>
+        <div class="sep"></div>
+        <div class="mi"><span class="ck"></span>播放速度<span class="gest">›</span></div>
+        <div class="mi"><span class="ck"></span>字幕<span class="gest">›</span></div>
+        <div class="mi"><span class="ck">✓</span>循环播放</div>
+        <div class="sep"></div>
+        <div class="mi"><span class="ck">✓</span>缩略图条<span class="gest">T</span></div>
+        <div class="mi"><span class="ck"></span>复制文件路径</div>
+      </div>
+      <div class="capsule">
+        <div class="seekrow">
+          <span class="time">03:48</span>
+          <div class="track"><div class="rail"></div><div class="done"></div><div class="knob"></div></div>
+          <span class="time r">10:00</span>
+        </div>
+        <div class="ctlrow">
+          <div class="grp">
+            <span class="ibtn"><svg viewBox="0 0 24 24"><path d="M4,9.5 H7.5 L12,5.5 V18.5 L7.5,14.5 H4 Z M15,9.5 A3.6,3.6 0 0,1 15,14.5 M17.5,7 A7,7 0 0,1 17.5,17"/></svg></span>
+            <div class="track vol"><div class="rail"></div><div class="done" style="width:80%"></div><div class="knob" style="left:80%"></div></div>
+          </div>
+          <div class="grp c">
+            <span class="ibtn"><svg viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M6.7,6.7 A7.5,7.5 0 1,0 12,4.5 M12,4.5 L15.3,2.6 M12,4.5 L15.3,6.4"/></svg><span class="n10">10</span></span>
+            <span class="play"><svg viewBox="0 0 24 24"><path d="M7,5 H10.5 V19 H7 Z M13.5,5 H17 V19 H13.5 Z"/></svg></span>
+            <span class="ibtn"><svg viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M17.3,6.7 A7.5,7.5 0 1,1 12,4.5 M12,4.5 L8.7,2.6 M12,4.5 L8.7,6.4"/></svg><span class="n10">10</span></span>
+          </div>
+          <div class="grp r">
+            <span class="speed">1.0x</span>
+            <span class="ibtn"><svg viewBox="0 0 24 24"><circle class="fill" cx="5" cy="12" r="1.8"/><circle class="fill" cx="12" cy="12" r="1.8"/><circle class="fill" cx="19" cy="12" r="1.8"/></svg></span>
+            <span class="ibtn"><svg viewBox="0 0 24 24" style="stroke:#F2A7B8"><path d="M4,5.5 H20 V18.5 H4 Z M8.5,5.5 V18.5 M15.5,5.5 V18.5 M4,9.5 H8.5 M4,14.5 H8.5 M15.5,9.5 H20 M15.5,14.5 H20"/></svg></span>
+            <span class="ibtn"><svg viewBox="0 0 24 24"><path d="M4,9 V4 H9 M15,4 H20 V9 M20,15 V20 H15 M9,20 H4 V15"/></svg></span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="exif">
+      <h3>IMG_20261220_093015.jpg</h3>
+      <div class="h">文 件 信 息</div>
+      <div class="row"><span class="k">大小</span><span>8.4 MB</span></div>
+      <div class="row"><span class="k">尺寸</span><span>6000 × 4000</span></div>
+      <div class="row"><span class="k">格式</span><span>JPEG（.jpg）</span></div>
+      <div class="h">拍 摄 信 息</div>
+      <div class="row"><span class="k">相机</span><span>Canon EOS 6D Mark II</span></div>
+      <div class="row"><span class="k">镜头</span><span>EF85mm f/1.8 USM</span></div>
+      <div class="row"><span class="k">焦距</span><span>85 mm</span></div>
+      <div class="row"><span class="k">光圈</span><span>f/2.0</span></div>
+      <div class="row"><span class="k">快门</span><span>1/500</span></div>
+      <div class="row"><span class="k">ISO</span><span>100</span></div>
+      <div class="row"><span class="k">拍摄时间</span><span>2026-12-20 09:30</span></div>
+    </div>
+  </div>
+  <div class="strip">
+    <div class="thumb"><div class="g1" style="width:100%;height:100%"></div></div>
+    <div class="thumb sel"><div class="ph"><span class="tri">▶</span><span class="nm">4K_HEVC_10秒.mp4</span></div></div>
+    <div class="thumb"><div class="g2" style="width:100%;height:100%"></div></div>
+    <div class="thumb"><div class="ph"><span class="tri">▶</span><span class="nm">字幕样本_带ASS.mkv</span></div></div>
+    <div class="thumb"><div class="g3" style="width:100%;height:100%"></div></div>
+    <div class="thumb"><div class="g1" style="width:100%;height:100%"></div></div>
+    <div class="thumb"><div class="g2" style="width:100%;height:100%"></div></div>
+    <div class="thumb"><div class="g3" style="width:100%;height:100%"></div></div>
+  </div>
+</div>
+<div class="tokens">
+  <span class="tok"><span class="sw" style="background:#101613"></span>Bg #101613</span>
+  <span class="tok"><span class="sw" style="background:#0B0F0D"></span>ViewerBg #0B0F0D</span>
+  <span class="tok"><span class="sw" style="background:#1C2420"></span>Panel #1C2420</span>
+  <span class="tok"><span class="sw" style="background:#27332C"></span>PanelHover #27332C</span>
+  <span class="tok"><span class="sw" style="background:#2E3B34"></span>Border #2E3B34</span>
+  <span class="tok"><span class="sw" style="background:#C6A15B"></span>Brass #C6A15B</span>
+  <span class="tok"><span class="sw" style="background:#F2A7B8"></span>Accent 桃粉 #F2A7B8</span>
+  <span class="tok"><span class="sw" style="background:#F2F0E9"></span>Text #F2F0E9</span>
+  <span class="tok"><span class="sw" style="background:#9AA8A0"></span>Muted #9AA8A0</span>
+  <span class="tok"><span class="sw" style="background:#1A211E"></span>Capsule #E61A211E</span>
+</div>
+</body></html>

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>FitCalculatorTests</AssemblyName>
+    <RootNamespace>FitCalculatorTests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 直接链接引用程序里的 FitCalculator.cs 源码，测的就是发货的那份公式 -->
+    <Compile Include="..\..\Services\FitCalculator.cs" Link="FitCalculator.cs" />
+  </ItemGroup>
+</Project>

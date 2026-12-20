@@ -1,0 +1,36 @@
+桃映 MomoView 使用的开源组件
+==============================
+
+全部为免费开源组件，无付费组件、无需绑卡。
+
+1. libmpv（视频引擎，含 FFmpeg）
+   - 版本：zhongfly/mpv-winbuild release 2026-12-19-af46702b05
+     文件 mpv-dev-lgpl-x86_64-20261219-git-af46702b05.7z（LGPL 构建，非 v3）
+   - 压缩包 SHA-256：af91fbd64da407caa519c5df7ac045e7306bba08fe71e839b154d835d08012c3
+   - libmpv-2.dll 大小：103,580,672 字节
+   - libmpv-2.dll SHA-256：cf0c240d16cb0c0761c700e9f1ba0a93f0722b77e2241b6521c1cd625665d069
+   - 许可证：mpv 为 LGPL-2.1-or-later，FFmpeg 为 LGPL-3.0-or-later
+   - 来源：https://github.com/zhongfly/mpv-winbuild/releases
+     （该仓库只保留最近 30 天构建，升级时换新版 libmpv-2.dll 即可）
+
+2. SkiaSharp 4.159.0（含 SkiaSharp.NativeAssets.Win32）
+   - 图片快路解码：JPEG/JFIF/JPE/PNG/GIF/WebP/BMP
+   - 许可证：MIT（Skia 为 BSD-3-Clause）
+   - 来源：NuGet
+
+3. Magick.NET-Q8-x64 15.1.2（ImageMagick 的 .NET 封装）
+   - 兜底解码：HEIC/HEIF/AVIF/TIFF（内含 libheif + libde265 等）
+   - 许可证：Apache-2.0；其原生库所含第三方库许可证清单见
+     Magick.NET 包内 Notice.txt
+   - 来源：NuGet
+
+4. MetadataExtractor 2.10.0
+   - EXIF 读取
+   - 许可证：Apache-2.0
+   - 来源：NuGet
+
+5. .NET 10 LTS 运行时与 WPF（自包含发布，随包携带）
+   - 许可证：MIT
+   - 来源：Microsoft
+
+桃映 MomoView 本体为 Hong 自用工具。
