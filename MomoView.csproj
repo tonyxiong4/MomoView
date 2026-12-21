@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MomoView</AssemblyName>
     <RootNamespace>MomoView</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <ApplicationIcon>Assets\momoview.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -22,6 +22,8 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.159.0" />
     <PackageReference Include="Magick.NET-Q8-x64" Version="15.1.2" />
     <PackageReference Include="MetadataExtractor" Version="2.10.0" />
+    <!-- 音乐标签/内嵌封面（LGPL 免费库） -->
+    <PackageReference Include="TagLibSharp" Version="2.3.0" />
   </ItemGroup>
 
   <ItemGroup>

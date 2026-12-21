@@ -29,7 +29,12 @@
    - 许可证：Apache-2.0
    - 来源：NuGet
 
-5. .NET 10 LTS 运行时与 WPF（自包含发布，随包携带）
+5. TagLibSharp 2.3.0
+   - 音乐标签与内嵌封面读取
+   - 许可证：LGPL-2.1
+   - 来源：NuGet
+
+6. .NET 10 LTS 运行时与 WPF（自包含发布，随包携带）
    - 许可证：MIT
    - 来源：Microsoft
 

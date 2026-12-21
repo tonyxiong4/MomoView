@@ -52,6 +52,7 @@
         <Geometry x:Key="IconRotateRight">M19.3,12 A7.3,7.3 0 1,1 12,4.7 M12,4.7 L15.3,2.8 M12,4.7 L15.3,6.6</Geometry>
         <Geometry x:Key="IconRotateLeft">M4.7,12 A7.3,7.3 0 1,0 12,4.7 M12,4.7 L8.7,2.8 M12,4.7 L8.7,6.6</Geometry>
         <Geometry x:Key="IconPencil">M4,20 L5.2,15.8 L16.6,4.4 A2.1,2.1 0 0,1 19.6,7.4 L8.2,18.8 Z M14.8,6.2 L17.8,9.2</Geometry>
+        <Geometry x:Key="IconMusic">M9,18.5 V6 L19,4 V15.5 M9,18.5 A2.8,2.8 0 1,1 6.2,15.7 A2.8,2.8 0 1,1 9,18.5 M19,15.5 A2.8,2.8 0 1,1 16.2,12.7 A2.8,2.8 0 1,1 19,15.5</Geometry>
         <Geometry x:Key="IconCheck">M5,12.5 L10,17.5 L19,6.5</Geometry>
 
         <!-- 图标 Path 样式：描边型与填充型，颜色跟随所在按钮前景 -->

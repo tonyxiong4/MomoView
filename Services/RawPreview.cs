@@ -8,15 +8,25 @@ public sealed record RawPreviewImage(byte[] Jpeg, int Width, int Height,
     int Orientation, string Source);
 
 /// <summary>
-/// 佳能 RAW 内嵌 JPEG 预览提取（不做 RAW 解码）：
-/// CR2 是 TIFF 结构，内嵌缩略图与大预览都是 JPEG 流，藏在 IFD 链的
-/// StripOffsets（Compression=6）或 JPEGInterchangeFormat 标签里；
-/// CR3 是 ISO-BMFF，预览 JPEG 在 Canon PRVW 盒里。
-/// 解析失败时兜底扫描文件内最大的完整 JPEG 段。
+/// RAW 内嵌 JPEG 预览提取（不做 RAW 解码，v1.2.0 扩展主流厂商）：
+/// CR2/NEF/NRW/ARW/SRF/SR2/RW2/ORF/PEF/DNG/SRW 多为 TIFF 容器，
+/// 内嵌缩略图与大预览是 JPEG 流，藏在 IFD 链的 StripOffsets
+/// （Compression=6/7）、JPEGInterchangeFormat 或松下 JpgFromRaw
+/// （0x002E）标签里；CR3 是 ISO-BMFF，预览在 Canon PRVW 盒；
+/// 富士 RAF 头部有预览 JPEG 偏移/长度；适马 X3F 结构特殊，
+/// 靠扫描内嵌 JPEG 段。解析失败时兜底扫描完整 JPEG 段。
 /// 纯字节解析、不依赖 WPF，可在任意平台单测。
 /// </summary>
 public static class RawPreview
 {
+    // 与 MediaTypes.RawExtensions 同步（本文件不依赖 MediaTypes，保持可单测）
+    private static readonly HashSet<string> RawExtensionSet =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".raf",
+            ".rw2", ".orf", ".pef", ".dng", ".srw", ".x3f"
+        };
+
     public static bool IsCr2(ReadOnlySpan<byte> head)
         => head.Length >= 12
            && ((head[0] == (byte)'I' && head[1] == (byte)'I' && head[2] == 0x2A && head[3] == 0)
@@ -29,19 +39,38 @@ public static class RawPreview
            && head[6] == (byte)'y' && head[7] == (byte)'p'
            && head[8] == (byte)'c' && head[9] == (byte)'r' && head[10] == (byte)'x';
 
-    /// <summary>按扩展名或文件头判断是不是佳能 RAW（.cr2/.cr3）。</summary>
+    public static bool IsRaf(ReadOnlySpan<byte> head)
+        => head.Length >= 15
+           && System.Text.Encoding.ASCII.GetString(head[..15]) == "FUJIFILMCCD-RAW";
+
+    public static bool IsX3f(ReadOnlySpan<byte> head)
+        => head.Length >= 4 && head[0] == (byte)'F' && head[1] == (byte)'O'
+           && head[2] == (byte)'V' && head[3] == (byte)'b';
+
+    /// <summary>TIFF 容器头（含奥林巴斯 ORF 的 IIRO/MMOR 变体）。</summary>
+    public static bool IsTiffLike(ReadOnlySpan<byte> head)
+        => head.Length >= 4
+           && ((head[0] == (byte)'I' && head[1] == (byte)'I'
+                && ((head[2] == 0x2A && head[3] == 0)
+                    || (head[2] == (byte)'R' && head[3] == (byte)'O')
+                    || (head[2] == (byte)'U' && head[3] == 0))) // RW2: IIU\0
+               || (head[0] == (byte)'M' && head[1] == (byte)'M'
+                   && ((head[2] == 0 && head[3] == 0x2A)
+                       || (head[2] == (byte)'O' && head[3] == (byte)'R'))));
+
+    /// <summary>按扩展名或文件头判断是不是 RAW。</summary>
     public static bool IsRaw(string path)
     {
         var ext = Path.GetExtension(path);
-        if (ext.Equals(".cr2", StringComparison.OrdinalIgnoreCase)
-            || ext.Equals(".cr3", StringComparison.OrdinalIgnoreCase))
+        if (RawExtensionSet.Contains(ext))
             return true;
         try
         {
             Span<byte> head = stackalloc byte[16];
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             var read = fs.Read(head);
-            return IsCr2(head[..read]) || IsCr3(head[..read]);
+            return IsCr2(head[..read]) || IsCr3(head[..read])
+                   || IsRaf(head[..read]) || IsX3f(head[..read]);
         }
         catch { return false; }
     }
@@ -55,10 +84,12 @@ public static class RawPreview
             var read = fs.Read(head);
             if (IsCr3(head[..read])) return "CR3";
             if (IsCr2(head[..read])) return "CR2";
+            if (IsRaf(head[..read])) return "RAF";
+            if (IsX3f(head[..read])) return "X3F";
         }
         catch { /* 落到扩展名判断 */ }
-        return Path.GetExtension(path).Equals(".cr3", StringComparison.OrdinalIgnoreCase)
-            ? "CR3" : "CR2";
+        var ext = Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
+        return ext.Length > 0 ? ext : "RAW";
     }
 
     /// <summary>抽最大的内嵌预览（大图浏览用）。抽不到返回 null。</summary>
@@ -86,10 +117,13 @@ public static class RawPreview
     {
         var candidates = new List<RawPreviewImage>();
         var orientation = 1;
-        if (IsCr2(data))
-            ParseCr2(data, candidates, ref orientation);
-        else if (IsCr3(data))
+        if (IsCr3(data))
             ParseCr3Boxes(data, 0, data.Length, candidates, depth: 0);
+        else if (IsRaf(data))
+            ParseRaf(data, candidates);
+        else if (IsTiffLike(data))
+            ParseTiff(data, candidates, ref orientation);
+        // X3F 等特殊容器不解析结构，落到下面扫描内嵌 JPEG
 
         if (candidates.Count == 0)
         {
@@ -107,9 +141,23 @@ public static class RawPreview
             : candidates.MinBy(Score);
     }
 
-    // ---------- CR2（TIFF 结构） ----------
+    // ---------- 富士 RAF ----------
 
-    private static void ParseCr2(byte[] data, List<RawPreviewImage> candidates,
+    private static void ParseRaf(byte[] data, List<RawPreviewImage> candidates)
+    {
+        // RAF 头：0x54 处大端 uint32 预览 JPEG 偏移，0x58 处长度
+        if (data.Length < 0x5C) return;
+        long U32BE(long o) => (uint)((data[o] << 24) | (data[o + 1] << 16)
+                                     | (data[o + 2] << 8) | data[o + 3]);
+        var offset = U32BE(0x54);
+        var length = U32BE(0x58);
+        if (offset > 0 && length > 0)
+            AddCandidate(data, offset, length, 1, "RAF 头预览", candidates);
+    }
+
+    // ---------- TIFF 容器（CR2/NEF/ARW/RW2/ORF/PEF/DNG/SRW 等） ----------
+
+    private static void ParseTiff(byte[] data, List<RawPreviewImage> candidates,
         ref int orientation)
     {
         var little = data[0] == (byte)'I';
@@ -134,6 +182,7 @@ public static class RawPreview
             long compression = -1;
             long[]? stripOffsets = null, stripCounts = null;
             long interchangeOffset = -1, interchangeLength = -1;
+            long jpgFromRawOffset = -1;
 
             long[] Values(long entry, ushort type, uint n)
             {
@@ -198,9 +247,25 @@ public static class RawPreview
                         foreach (var sub in Values(entry, type, n))
                             if (sub > 0) queue.Enqueue(sub);
                         break;
+                    case 0x8769: // ExifIFD（部分厂商预览标签在里面）
+                        foreach (var sub in Values(entry, type, n))
+                            if (sub > 0) queue.Enqueue(sub);
+                        break;
+                    case 0x002E: // 松下 RW2 JpgFromRaw：值是预览 JPEG 偏移
+                        jpgFromRawOffset = Values(entry, type, n).FirstOrDefault(-1);
+                        break;
+                    case 0x0144: // TileOffsets（少数 DNG 预览走 tile）
+                        stripOffsets ??= Values(entry, type, n);
+                        break;
+                    case 0x0145: // TileByteCounts
+                        stripCounts ??= Values(entry, type, n);
+                        break;
                 }
             }
 
+            if (jpgFromRawOffset > 0)
+                AddCandidate(data, jpgFromRawOffset, data.Length - jpgFromRawOffset,
+                    orientation, "JpgFromRaw", candidates);
             if (interchangeOffset > 0 && interchangeLength > 0)
                 AddCandidate(data, interchangeOffset, interchangeLength, orientation,
                     "JPEGInterchangeFormat", candidates);

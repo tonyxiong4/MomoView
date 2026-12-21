@@ -32,3 +32,16 @@ public static class PlaybackMath
         bool eofReached, bool paused, double position, double duration)
         => IsAtEnd(eofReached, position, duration) && (paused || eofReached);
 }
+
+/// <summary>音乐播完自动下一首判定（v1.2.0）：与视频播完停最后一帧
+/// 区分——音乐非循环播完自动进下一首，最后一首停住不绕回。</summary>
+public static class AudioAdvanceMath
+{
+    /// <summary>播完后要去的下标；-1 表示停住（最后一首/列表空/循环开，
+    /// 循环时 mpv 自己 loop 不产生 eof，这里双保险）。</summary>
+    public static int NextIndexAfterEnd(int index, int count, bool loop)
+    {
+        if (loop || count <= 0 || index < 0) return -1;
+        return index + 1 < count ? index + 1 : -1;
+    }
+}

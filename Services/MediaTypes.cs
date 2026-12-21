@@ -2,27 +2,56 @@ using System.IO;
 
 namespace MomoView.Services;
 
-public enum MediaKind { Image, Video, Unknown }
+public enum MediaKind { Image, Video, Audio, Unknown }
 
 public static class MediaTypes
 {
+    /// <summary>RAW 扩展名（只提取内嵌 JPEG 预览显示，不做 RAW 解码）。</summary>
+    public static readonly string[] RawExtensions =
+    {
+        ".cr2", ".cr3",                 // 佳能
+        ".nef", ".nrw",                 // 尼康
+        ".arw", ".srf", ".sr2",         // 索尼
+        ".raf",                         // 富士
+        ".rw2",                         // 松下
+        ".orf",                         // 奥林巴斯/OM
+        ".pef",                         // 宾得
+        ".dng",                         // 徕卡/通用
+        ".srw",                         // 三星
+        ".x3f"                          // 适马（内嵌预览，存疑见说明）
+    };
+
     public static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".jpg", ".jpeg", ".jfif", ".jpe", ".png", ".gif", ".webp", ".bmp",
-        ".heic", ".heif", ".avif", ".tiff", ".tif", ".cr2", ".cr3"
+        ".heic", ".heif", ".avif", ".tiff", ".tif"
     };
+
+    public static readonly HashSet<string> AudioExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma"
+    };
+
+    static MediaTypes()
+    {
+        foreach (var ext in RawExtensions) ImageExtensions.Add(ext);
+    }
 
     public static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v", ".ts", ".flv", ".wmv"
     };
 
-    /// <summary>注册默认关联时用的扩展名（视频只注册清单内的五种）。</summary>
+    /// <summary>注册默认关联时用的扩展名。</summary>
     public static readonly string[] RegisteredImageExtensions =
-        { ".jpg", ".jpeg", ".jfif", ".jpe", ".png", ".gif", ".webp", ".bmp", ".heic", ".heif", ".avif", ".tiff", ".tif", ".cr2", ".cr3" };
+        new[] { ".jpg", ".jpeg", ".jfif", ".jpe", ".png", ".gif", ".webp", ".bmp",
+                ".heic", ".heif", ".avif", ".tiff", ".tif" }.Concat(RawExtensions).ToArray();
 
     public static readonly string[] RegisteredVideoExtensions =
-        { ".mp4", ".mkv", ".mov", ".webm", ".avi" };
+        { ".mp4", ".mkv", ".mov", ".webm", ".avi", ".ts" };
+
+    public static readonly string[] RegisteredAudioExtensions =
+        { ".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma" };
 
     public static readonly string[] SubtitleExtensions = { ".srt", ".ass", ".ssa", ".vtt" };
 
@@ -31,6 +60,7 @@ public static class MediaTypes
         var ext = Path.GetExtension(path);
         if (ImageExtensions.Contains(ext)) return MediaKind.Image;
         if (VideoExtensions.Contains(ext)) return MediaKind.Video;
+        if (AudioExtensions.Contains(ext)) return MediaKind.Audio;
         return MediaKind.Unknown;
     }
 
@@ -52,7 +82,12 @@ public static class MediaTypes
             if (read >= 12 && head[0] == (byte)'R' && head[1] == (byte)'I' && head[2] == (byte)'F' && head[3] == (byte)'F'
                 && head[8] == (byte)'W' && head[9] == (byte)'E' && head[10] == (byte)'B' && head[11] == (byte)'P')
                 return "webp";
+            // RAW 扩展名优先于 TIFF 头判定（多数 RAW 本就是 TIFF 容器）
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            if (RawExtensions.Contains(ext)) return ext[1..];
             if (RawPreview.IsCr2(head[..read])) return "cr2"; // TIFF 结构 + "CR" 标识
+            if (RawPreview.IsRaf(head[..read])) return "raf";
+            if (RawPreview.IsX3f(head[..read])) return "x3f";
             if ((head[0] == (byte)'I' && head[1] == (byte)'I' && head[2] == 0x2A && head[3] == 0)
                 || (head[0] == (byte)'M' && head[1] == (byte)'M' && head[2] == 0 && head[3] == 0x2A))
                 return "tiff";

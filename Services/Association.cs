@@ -12,6 +12,7 @@ public static class Association
 {
     private const string ImageProgId = "MomoView.Image";
     private const string VideoProgId = "MomoView.Video";
+    private const string AudioProgId = "MomoView.Audio";
     private const string AppKeyPath = @"Software\MomoView";
     private const string CapabilitiesPath = @"Software\MomoView\Capabilities";
 
@@ -38,17 +39,20 @@ public static class Association
         var exe = ExePath;
         WriteProgId(ImageProgId, "桃映图片", exe);
         WriteProgId(VideoProgId, "桃映视频", exe);
+        WriteProgId(AudioProgId, "桃映音乐", exe);
 
         using (var cap = Registry.CurrentUser.CreateSubKey(CapabilitiesPath))
         {
             cap.SetValue("ApplicationName", "桃映 MomoView");
-            cap.SetValue("ApplicationDescription", "图片加视频综合浏览器");
+            cap.SetValue("ApplicationDescription", "图片、视频、音乐综合浏览器");
             cap.SetValue("ApplicationIcon", $"{exe},0");
             using var assoc = cap.CreateSubKey("FileAssociations");
             foreach (var ext in MediaTypes.RegisteredImageExtensions)
                 assoc.SetValue(ext, ImageProgId);
             foreach (var ext in MediaTypes.RegisteredVideoExtensions)
                 assoc.SetValue(ext, VideoProgId);
+            foreach (var ext in MediaTypes.RegisteredAudioExtensions)
+                assoc.SetValue(ext, AudioProgId);
         }
 
         using (var reg = Registry.CurrentUser.CreateSubKey(@"Software\RegisteredApplications"))
@@ -58,6 +62,8 @@ public static class Association
             WriteOpenWith(ext, ImageProgId);
         foreach (var ext in MediaTypes.RegisteredVideoExtensions)
             WriteOpenWith(ext, VideoProgId);
+        foreach (var ext in MediaTypes.RegisteredAudioExtensions)
+            WriteOpenWith(ext, AudioProgId);
 
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
         Log.Write($"已注册文件关联，程序路径 {exe}");
@@ -84,14 +90,18 @@ public static class Association
     {
         Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{ImageProgId}", throwOnMissingSubKey: false);
         Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{VideoProgId}", throwOnMissingSubKey: false);
+        Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{AudioProgId}", throwOnMissingSubKey: false);
         Registry.CurrentUser.DeleteSubKeyTree(AppKeyPath, throwOnMissingSubKey: false);
         using (var reg = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", writable: true))
             reg?.DeleteValue("MomoView", throwOnMissingValue: false);
-        foreach (var ext in MediaTypes.RegisteredImageExtensions.Concat(MediaTypes.RegisteredVideoExtensions))
+        foreach (var ext in MediaTypes.RegisteredImageExtensions
+                     .Concat(MediaTypes.RegisteredVideoExtensions)
+                     .Concat(MediaTypes.RegisteredAudioExtensions))
         {
             using var key = Registry.CurrentUser.OpenSubKey($@"Software\Classes\{ext}\OpenWithProgids", writable: true);
             key?.DeleteValue(ImageProgId, throwOnMissingValue: false);
             key?.DeleteValue(VideoProgId, throwOnMissingValue: false);
+            key?.DeleteValue(AudioProgId, throwOnMissingValue: false);
         }
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
         Log.Write("已注销文件关联");

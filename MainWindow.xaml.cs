@@ -23,6 +23,11 @@ public partial class MainWindow : Window
     private List<string> _files = new();
     private int _index = -1;
     private bool _isVideo;
+    // 音乐模式（v1.2.0）：复用视频播放通路（mpv+胶囊+钩子，_isVideo
+    // 仍为真），区别只在画面换封面页、播完自动下一首。隔离实现，
+    // 不动图片/视频既有分支判定。
+    private bool _isAudio;
+    private string _audioInfoText = "";
     private int _openGeneration;
 
     // 图片视图状态。_scale = 当前显示宽度 / 原图宽度（百分比只报这一个真实值）；
@@ -518,7 +523,7 @@ public partial class MainWindow : Window
         }
 
         // 媒体和字幕一起拖进来：先打开媒体，是视频就稍等加载完再挂字幕
-        if (subtitles.Count > 0 && _isVideo)
+        if (subtitles.Count > 0 && _isVideo && !_isAudio)
         {
             var videoPath = CurrentPath;
             _ = Task.Run(async () =>
@@ -559,7 +564,7 @@ public partial class MainWindow : Window
         if (_files.Count == 0)
         {
             _index = -1;
-            ShowPlaceholder($"这个文件夹里没有图片或视频\n{folder}");
+            ShowPlaceholder($"这个文件夹里没有图片、视频或音乐\n{folder}");
             SetStatus(folder);
             return;
         }
@@ -582,7 +587,7 @@ public partial class MainWindow : Window
         _videoInfoText = "";
         _lastHwdec = null;
         _toast?.HideToast();
-        if (MediaTypes.KindOf(path) == MediaKind.Video) StopSlideshow();
+        if (MediaTypes.KindOf(path) != MediaKind.Image) StopSlideshow();
         FileNameText.Text = $"{Path.GetFileName(path)}   {_index + 1} / {_files.Count}";
         Title = Path.GetFileName(path); // 标题只留文件名，版本号在顶栏小字/关于里
         HighlightThumbnails();
@@ -592,13 +597,18 @@ public partial class MainWindow : Window
         SetExifText(ExifService.Basic(path));
         _ = UpdateExifAsync(path, generation, null, null);
 
-        if (MediaTypes.KindOf(path) == MediaKind.Video)
+        if (MediaTypes.KindOf(path) is MediaKind.Video or MediaKind.Audio)
         {
             _isVideo = true;
+            _isAudio = MediaTypes.KindOf(path) == MediaKind.Audio;
             PhotoImage.Visibility = Visibility.Collapsed;
             ToggleWall(false);
             EmptyState.Visibility = Visibility.Collapsed;
-            VideoHost.Visibility = Visibility.Visible;
+            // 音乐：VideoHost 藏起（原生窗会盖封面页），封面页显示；
+            // 视频：照旧 VideoHost 显示、封面页藏起
+            VideoHost.Visibility = _isAudio ? Visibility.Collapsed : Visibility.Visible;
+            AudioPage.Visibility = _isAudio ? Visibility.Visible : Visibility.Collapsed;
+            if (_isAudio) ShowAudioPlaceholder(path);
             // 控制条与视频引擎分开 try：界面资源出错不能误报成 libmpv 问题
             //（v0.5.1 IconMore 资源内容模型非法，打开视频才实例化失败，
             //被同一个 try 误报成「视频引擎没能启动」）。
@@ -630,7 +640,11 @@ public partial class MainWindow : Window
                 _mpv.SetProperty("video-unscaled", "no");
                 _lastVideoLayoutLog = null;
                 _eofLogged = false;
+                // 音乐不出画（vo=null 省解码），视频恢复 gpu-next；
+                // 切换只在打开时设，不影响播放中行为
+                _mpv.SetProperty("vo", _isAudio ? "null" : "gpu-next");
                 _mpv.LoadFile(path);
+                if (_isAudio) _ = UpdateAudioTagsAsync(path, generation);
                 _ = Dispatcher.InvokeAsync(() => SyncVideoHost(log: true),
                     DispatcherPriority.Loaded);
                 _mpv.SetProperty("pause", "no");
@@ -677,6 +691,8 @@ public partial class MainWindow : Window
         }
 
         _isVideo = false;
+        _isAudio = false;
+        AudioPage.Visibility = Visibility.Collapsed;
         _offsetX = 0; // 切图重置平移残留，新图一律适应居中
         _offsetY = 0;
         _scale = 1;
@@ -735,7 +751,7 @@ public partial class MainWindow : Window
             var sniffed = MediaTypes.SniffImageFormat(path);
             if (Math.Max(preview.PixelWidth, preview.PixelHeight) >= PreviewLongEdge
                 && preview.PixelWidth < preview.OriginalWidth
-                && sniffed is "jpeg" or "png" or "webp" or "bmp" or "cr2" or "cr3")
+                && sniffed != null && sniffed is not ("heic" or "avif" or "tiff"))
             {
                 var full = await Task.Run(() => ImageService.DecodeStatic(path, 0));
                 if (generation != _openGeneration) return;
@@ -775,6 +791,8 @@ public partial class MainWindow : Window
         PhotoImage.Source = null;
         PhotoImage.Visibility = Visibility.Collapsed;
         VideoHost.Visibility = Visibility.Collapsed;
+        AudioPage.Visibility = Visibility.Collapsed;
+        _isAudio = false;
         var parts = text.Split('\n', 2);
         EmptyTitle.Text = parts[0];
         EmptyText.Text = parts.Length > 1 ? parts[1] : "也可以从下面打开";
@@ -1836,7 +1854,9 @@ public partial class MainWindow : Window
 
     private Border CreateThumbItem(string path, double width, double height, bool isWall)
     {
-        var isVideo = MediaTypes.KindOf(path) == MediaKind.Video;
+        var kind = MediaTypes.KindOf(path);
+        var isVideo = kind == MediaKind.Video;
+        var isAudio = kind == MediaKind.Audio;
         var image = new Image { Stretch = Stretch.Uniform, Margin = new Thickness(3) };
         var label = new TextBlock
         {
@@ -1855,9 +1875,9 @@ public partial class MainWindow : Window
         Grid.SetRow(label, 1);
         grid.Children.Add(image);
         grid.Children.Add(label);
-        if (isVideo)
+        if (isVideo || isAudio)
         {
-            // 视频真抽帧缩略图是二期；占位必须一眼认得出、不许黑块
+            // 视频/音乐占位必须一眼认得出、不许黑块
             // （v0.8.0 录屏审片：旧占位是近黑底 BgBrush + 鼠尾草灰
             // 小字 + 「▶」字形，墙里远看就是黑块）。改：整块
             // PanelHover 实底 + 纸白矢量播放三角（IconPlay 几何，
@@ -1876,7 +1896,7 @@ public partial class MainWindow : Window
             };
             stack.Children.Add(new System.Windows.Shapes.Path
             {
-                Data = (Geometry)FindResource("IconPlay"),
+                Data = (Geometry)FindResource(isAudio ? "IconMusic" : "IconPlay"),
                 Fill = (Brush)FindResource("TextBrush"),
                 Width = isWall ? 30 : 22,
                 Height = isWall ? 30 : 22,
@@ -1895,14 +1915,15 @@ public partial class MainWindow : Window
             });
             stack.Children.Add(new TextBlock
             {
-                Text = Path.GetExtension(path).TrimStart('.').ToUpperInvariant() + " 视频",
+                Text = Path.GetExtension(path).TrimStart('.').ToUpperInvariant()
+                       + (isAudio ? " 音乐" : " 视频"),
                 FontSize = 10,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Foreground = (Brush)FindResource("MutedBrush"),
                 Margin = new Thickness(0, 2, 0, 0)
             });
             placeholder.Child = stack;
-            placeholder.Tag = "video-placeholder";
+            placeholder.Tag = isAudio ? "audio-placeholder" : "video-placeholder";
             Grid.SetRow(placeholder, 0);
             grid.Children.Add(placeholder);
             // 墙里底部文件名标签与占位重复，视频卡片藏掉标签行
@@ -1950,6 +1971,37 @@ public partial class MainWindow : Window
         SemaphoreSlim semaphore, CancellationToken token,
         int priority = 0, bool allowRetry = false)
     {
+        if (MediaTypes.KindOf(path) == MediaKind.Audio)
+        {
+            // 音乐缩略图：内嵌封面优先，没有封面留音符占位
+            try
+            {
+                var info = await Task.Run(() => AudioTags.Read(path), token);
+                if (info.CoverBytes is not { Length: > 0 }
+                    || token.IsCancellationRequested) return;
+                var cover = await Task.Run(() =>
+                {
+                    using var ms = new MemoryStream(info.CoverBytes);
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.DecodePixelWidth = 320;
+                    bmp.StreamSource = ms;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    return (BitmapSource)bmp;
+                }, token);
+                if (token.IsCancellationRequested) return;
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    SetThumbImage(strip, cover, isVideoFrame: true);
+                    SetThumbImage(wall, cover, isVideoFrame: true);
+                });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Log.Write($"音乐封面缩略图失败 {path}: {ex.Message}"); }
+            return;
+        }
         if (MediaTypes.KindOf(path) == MediaKind.Video)
         {
             // 视频真缩略图：后台 mpv 抽帧实例并发 2、离当前文件
@@ -2009,7 +2061,7 @@ public partial class MainWindow : Window
         }
         if (isVideoFrame)
             foreach (var child in grid.Children.OfType<Border>())
-                if (child.Tag as string == "video-placeholder")
+                if (child.Tag as string is "video-placeholder" or "audio-placeholder")
                     child.Visibility = Visibility.Collapsed;
     }
 
@@ -2053,7 +2105,7 @@ public partial class MainWindow : Window
         WallToggle.IsChecked = show;
         WallPage.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         // mpv 原生窗口会盖住缩略图墙，进墙先藏起视频窗口，回来再显示
-        if (show && _isVideo) VideoHost.Visibility = Visibility.Collapsed;
+        if (show && _isVideo && !_isAudio) VideoHost.Visibility = Visibility.Collapsed;
         if (show)
         {
             var folder = CurrentPath != null ? Path.GetDirectoryName(CurrentPath) : _settings.LastFolder;
@@ -2065,7 +2117,7 @@ public partial class MainWindow : Window
         }
         else if (CurrentPath != null)
         {
-            if (_isVideo)
+            if (_isVideo && !_isAudio)
             {
                 VideoHost.Visibility = Visibility.Visible;
                 Dispatcher.InvokeAsync(() => SyncVideoHost(log: true),
@@ -2146,6 +2198,60 @@ public partial class MainWindow : Window
     }
 
     // ---------- 视频 ----------
+
+    // ---------- 音乐封面页（v1.2.0） ----------
+
+    private void ShowAudioPlaceholder(string path)
+    {
+        AudioCoverImage.Source = null;
+        AudioCoverImage.Visibility = Visibility.Collapsed;
+        AudioCoverPlaceholder.Visibility = Visibility.Visible;
+        AudioTitleText.Text = Path.GetFileNameWithoutExtension(path);
+        AudioArtistText.Text = "";
+        _audioInfoText = "";
+    }
+
+    private async Task UpdateAudioTagsAsync(string path, int generation)
+    {
+        var info = await Task.Run(() => AudioTags.Read(path));
+        if (generation != _openGeneration || CurrentPath != path || !_isAudio) return;
+        AudioTitleText.Text = info.Title;
+        AudioArtistText.Text = string.Join(" · ",
+            new[] { info.Artist, info.Album }.Where(x => x.Length > 0));
+        if (info.CoverBytes is { Length: > 0 })
+        {
+            try
+            {
+                var cover = await Task.Run(() =>
+                {
+                    using var ms = new MemoryStream(info.CoverBytes);
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.StreamSource = ms;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    return bmp;
+                });
+                if (generation != _openGeneration || CurrentPath != path) return;
+                AudioCoverImage.Source = cover;
+                AudioCoverImage.Visibility = Visibility.Visible;
+                AudioCoverPlaceholder.Visibility = Visibility.Collapsed;
+            }
+            catch (Exception ex) { Log.Write($"音乐封面解码失败 {path}: {ex.Message}"); }
+        }
+        _audioInfoText = string.Join("\n", new[]
+        {
+            $"歌名：{info.Title}",
+            info.Artist.Length > 0 ? $"歌手：{info.Artist}" : null,
+            info.Album.Length > 0 ? $"专辑：{info.Album}" : null,
+            info.Year != null ? $"年份：{info.Year}" : null,
+            info.Track != null ? $"音轨：{info.Track}" : null,
+            info.Genre != null ? $"流派：{info.Genre}" : null
+        }.Where(x => x != null));
+        if (_exifBaseText.Length > 0) SetExifText(_exifBaseText);
+        Log.Write($"[音乐] {info.Title} / {info.Artist} / {info.Album} 封面={(info.CoverBytes != null ? "有" : "无")}");
+    }
 
     /// <summary>创建悬浮控制条（独立顶层窗口，owned by 主窗口，不抢焦点）。</summary>
     private void EnsureBar()
@@ -2378,21 +2484,25 @@ public partial class MainWindow : Window
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
-        var subtitle = new MenuItem { Header = "字幕" };
-        foreach (var item in BuildSubtitleMenuItems()) subtitle.Items.Add(item);
-        menu.Items.Add(subtitle);
-        menu.Items.Add(new Separator());
-        Add("逐帧后退（,）", () => FrameBack_Click(this, new RoutedEventArgs()));
-        Add("逐帧前进（.）", () => FrameStep_Click(this, new RoutedEventArgs()));
+        if (!_isAudio)
+        {
+            var subtitle = new MenuItem { Header = "字幕" };
+            foreach (var item in BuildSubtitleMenuItems()) subtitle.Items.Add(item);
+            menu.Items.Add(subtitle);
+            menu.Items.Add(new Separator());
+            Add("逐帧后退（,）", () => FrameBack_Click(this, new RoutedEventArgs()));
+            Add("逐帧前进（.）", () => FrameStep_Click(this, new RoutedEventArgs()));
+        }
         Add("循环播放", () =>
         {
             LoopMenu.IsChecked = LoopMenu.IsChecked != true;
             LoopMenu_Click(this, new RoutedEventArgs());
         }, checkable: true, isChecked: LoopMenu.IsChecked == true);
-        Add("视频截图", () => Screenshot_Click(this, new RoutedEventArgs()));
+        if (!_isAudio)
+            Add("视频截图", () => Screenshot_Click(this, new RoutedEventArgs()));
         menu.Items.Add(new Separator());
-        Add("上一个文件（PageUp）", () => Move(-1));
-        Add("下一个文件（PageDown）", () => Move(1));
+        Add(_isAudio ? "上一首（PageUp）" : "上一个文件（PageUp）", () => Move(-1));
+        Add(_isAudio ? "下一首（PageDown）" : "下一个文件（PageDown）", () => Move(1));
         menu.Items.Add(new Separator());
         Add("缩略图条（T）", ToggleThumbDrawer,
             checkable: true, isChecked: _thumbOpen);
@@ -2412,12 +2522,19 @@ public partial class MainWindow : Window
             _mpvHost.FilesDropped += files => Dispatcher.InvokeAsync(() => OpenPaths(files));
         }
         if (VideoHost.Content == null) VideoHost.Content = _mpvHost;
-        // HwndHost 要先完成布局才有句柄；强制一次布局
+        // HwndHost 要先完成布局才有句柄；强制一次布局。
+        // 音乐首开时 VideoHost 是 Collapsed，先临时显示拿句柄，
+        // 初始化后由调用方按模式藏回（OpenCurrent 已设好显隐，
+        // 这里只在句柄为空时临时露一下，封面页在上层不闪画）。
+        var wasCollapsed = VideoHost.Visibility != Visibility.Visible;
+        if (wasCollapsed && _mpvHost.ChildHandle == IntPtr.Zero)
+            VideoHost.Visibility = Visibility.Visible;
         VideoHost.UpdateLayout();
         if (_mpvHost.ChildHandle == IntPtr.Zero)
             throw new InvalidOperationException("视频窗口还没准备好，请再点一次这个视频");
         _mpv = new MpvPlayer();
         _mpv.Initialize(_mpvHost.ChildHandle, _volume, _settings.SubFontSize);
+        if (wasCollapsed) VideoHost.Visibility = Visibility.Collapsed;
     }
 
     // ---------- 字幕 ----------
@@ -2429,7 +2546,7 @@ public partial class MainWindow : Window
     /// GBK 先转 UTF-8 临时文件再 sub-add，并带原文件名的标题，轨列表不出现 temp 名。</summary>
     private void LoadSubtitleFiles(IReadOnlyList<string> paths)
     {
-        if (!_isVideo || _mpv is not { IsInitialized: true })
+        if (!_isVideo || _isAudio || _mpv is not { IsInitialized: true })
         {
             SetStatus("先打开一个视频，再把字幕文件拖进来，就能直接挂载");
             return;
@@ -2682,8 +2799,23 @@ public partial class MainWindow : Window
         if (eof && !_eofLogged)
         {
             _eofLogged = true;
-            Log.Write($"[播放] 播完停在最后一帧（位置={pos:0.0}s/" +
-                      $"{duration:0.0}s），按播放从头重播");
+            if (_isAudio)
+            {
+                // 音乐播完自动下一首，最后一首停住（不绕回）
+                var next = AudioAdvanceMath.NextIndexAfterEnd(
+                    _index, _files.Count, LoopMenu.IsChecked == true);
+                Log.Write($"[音乐] 播完（位置={pos:0.0}s/{duration:0.0}s），" +
+                          (next >= 0 ? $"自动下一首 {_files[next]}" : "已是最后一首，停住"));
+                if (next >= 0)
+                {
+                    _index = next;
+                    OpenCurrent();
+                    return;
+                }
+            }
+            else
+                Log.Write($"[播放] 播完停在最后一帧（位置={pos:0.0}s/" +
+                          $"{duration:0.0}s），按播放从头重播");
         }
         else if (!eof) _eofLogged = false;
         _muted = _mpv.GetBool("mute");
@@ -2716,7 +2848,7 @@ public partial class MainWindow : Window
             }
         }
 
-        var hwdec = _mpv.GetProperty("hwdec-current");
+        var hwdec = _isAudio ? null : _mpv.GetProperty("hwdec-current");
         if (!string.IsNullOrEmpty(hwdec) && hwdec != _lastHwdec)
         {
             _lastHwdec = hwdec;
@@ -2790,7 +2922,7 @@ public partial class MainWindow : Window
     private void About_Click(object sender, RoutedEventArgs e)
     {
         MessageBox.Show(this,
-            "桃映 MomoView v1.1.0 正式版\n图片加视频综合浏览器，便携版。\n\n" +
+            "桃映 MomoView v1.2.0\n图片、视频、音乐综合浏览器，便携版。\n\n" +
             "视频引擎 libmpv，图片 SkiaSharp + Magick.NET，全部免费组件。\n" +
             "使用说明与快捷键表见程序文件夹里的《使用说明.txt》。",
             "关于桃映", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -2798,6 +2930,7 @@ public partial class MainWindow : Window
 
     private void Screenshot_Click(object sender, RoutedEventArgs e)
     {
+        if (_isAudio) { SetStatus("视频截图只对视频可用"); return; }
         if (_mpv is not { IsInitialized: true }) return;
         var dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "桃映截图");
@@ -2955,9 +3088,9 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Title = "打开图片或视频",
+            Title = "打开图片、视频或音乐",
             Multiselect = true,
-            Filter = "图片和视频|*.jpg;*.jpeg;*.jfif;*.jpe;*.png;*.gif;*.webp;*.bmp;*.heic;*.heif;*.avif;*.tiff;*.tif;*.cr2;*.cr3;*.mp4;*.mkv;*.mov;*.webm;*.avi;*.m4v;*.ts;*.flv;*.wmv|所有文件|*.*",
+            Filter = "图片、视频和音乐|*.jpg;*.jpeg;*.jfif;*.jpe;*.png;*.gif;*.webp;*.bmp;*.heic;*.heif;*.avif;*.tiff;*.tif;*.cr2;*.cr3;*.nef;*.nrw;*.arw;*.srf;*.sr2;*.raf;*.rw2;*.orf;*.pef;*.dng;*.srw;*.x3f;*.mp4;*.mkv;*.mov;*.webm;*.avi;*.m4v;*.ts;*.flv;*.wmv;*.mp3;*.flac;*.wav;*.m4a;*.aac;*.ogg;*.opus;*.wma|所有文件|*.*",
             InitialDirectory = _settings.LastFolder ?? ""
         };
         if (dialog.ShowDialog(this) == true) OpenPaths(dialog.FileNames);
@@ -3005,7 +3138,7 @@ public partial class MainWindow : Window
             Association.OpenDefaultAppsSettings();
             MessageBox.Show(this,
                 "已登记关联，并打开了 Windows 默认应用设置页。\n\n" +
-                "请在设置页里找到「桃映 MomoView」，把图片和视频的默认应用选成它。" +
+                "请在设置页里找到「桃映 MomoView」，把图片、视频和音乐的默认应用选成它。" +
                 "Windows 要求这一步由你亲自点，程序不能代劳。\n\n" +
                 "设好之后，.jfif 等文件双击就直接用桃映打开。",
                 "桃映 MomoView", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -3082,7 +3215,10 @@ public partial class MainWindow : Window
     private void SetExifText(string text)
     {
         _exifBaseText = text;
-        if (_isVideo && _videoInfoText.Length > 0
+        if (_isAudio && _audioInfoText.Length > 0
+            && !text.Contains("歌名："))
+            text = text + "\n" + _audioInfoText;
+        else if (_isVideo && !_isAudio && _videoInfoText.Length > 0
             && !text.Contains("硬解："))
             text = text + "\n" + _videoInfoText;
         _exifRaw = text;
@@ -3269,19 +3405,23 @@ public partial class MainWindow : Window
         menu.Items.Add(MakeMenuItem("快退 10 秒", null, () => SeekBy(-10)));
         menu.Items.Add(MakeMenuItem("快进 10 秒", null, () => SeekBy(10)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MakeMenuItem("上一个文件", "PageUp", () => Move(-1)));
-        menu.Items.Add(MakeMenuItem("下一个文件", "PageDown", () => Move(1)));
+        menu.Items.Add(MakeMenuItem(_isAudio ? "上一首" : "上一个文件", "PageUp", () => Move(-1)));
+        menu.Items.Add(MakeMenuItem(_isAudio ? "下一首" : "下一个文件", "PageDown", () => Move(1)));
         menu.Items.Add(new Separator());
         var speed = new MenuItem { Header = "播放速度" };
         RebuildSpeedItems(speed.Items);
         menu.Items.Add(speed);
-        var subtitle = new MenuItem { Header = "字幕" };
-        foreach (var item in BuildSubtitleMenuItems()) subtitle.Items.Add(item);
-        menu.Items.Add(subtitle);
+        if (!_isAudio)
+        {
+            var subtitle = new MenuItem { Header = "字幕" };
+            foreach (var item in BuildSubtitleMenuItems()) subtitle.Items.Add(item);
+            menu.Items.Add(subtitle);
+        }
         menu.Items.Add(MakeMenuItem("循环播放", null, ToggleLoop,
             checkable: true, isChecked: LoopMenu.IsChecked == true));
-        menu.Items.Add(MakeMenuItem("视频截图", null,
-            () => Screenshot_Click(this, new RoutedEventArgs())));
+        if (!_isAudio)
+            menu.Items.Add(MakeMenuItem("视频截图", null,
+                () => Screenshot_Click(this, new RoutedEventArgs())));
         menu.Items.Add(new Separator());
         menu.Items.Add(MakeMenuItem("全屏", "F", ToggleFullscreen));
         menu.Items.Add(MakeMenuItem("缩略图条", "T", ToggleThumbDrawer,
@@ -3403,11 +3543,11 @@ public partial class MainWindow : Window
                 break;
             case Key.T: ToggleThumbDrawer(); break;
             case Key.I: ToggleExifDrawer(); break;
-            case Key.Z when _isVideo: AdjustSubDelay(-0.1); break;
-            case Key.X when _isVideo: AdjustSubDelay(0.1); break;
-            case Key.V when _isVideo: CycleSubtitleTrack(); break;
-            case Key.U when _isVideo: ToggleForceAssSubtitleSize(); break;
-            case Key.G when _isVideo:
+            case Key.Z when _isVideo && !_isAudio: AdjustSubDelay(-0.1); break;
+            case Key.X when _isVideo && !_isAudio: AdjustSubDelay(0.1); break;
+            case Key.V when _isVideo && !_isAudio: CycleSubtitleTrack(); break;
+            case Key.U when _isVideo && !_isAudio: ToggleForceAssSubtitleSize(); break;
+            case Key.G when _isVideo && !_isAudio:
                 AdjustSubFontSize((modifiers & ModifierKeys.Shift) != 0 ? -4 : 4);
                 break;
             case Key.Escape:
@@ -3438,8 +3578,8 @@ public partial class MainWindow : Window
                     ZoomAt(new Point(ViewerBorder.ActualWidth / 2, ViewerBorder.ActualHeight / 2), 0.8);
                 else return false;
                 break;
-            case Key.OemComma when _isVideo: FrameBack_Click(this, new RoutedEventArgs()); break;
-            case Key.OemPeriod when _isVideo: FrameStep_Click(this, new RoutedEventArgs()); break;
+            case Key.OemComma when _isVideo && !_isAudio: FrameBack_Click(this, new RoutedEventArgs()); break;
+            case Key.OemPeriod when _isVideo && !_isAudio: FrameStep_Click(this, new RoutedEventArgs()); break;
             case Key.Delete: DeleteCurrent(); break;
             default: return false;
         }
@@ -3468,7 +3608,7 @@ public partial class MainWindow : Window
             if (_files.Count == 0)
             {
                 _index = -1;
-                ShowPlaceholder("这个文件夹里没有图片或视频了");
+                ShowPlaceholder("这个文件夹里没有图片、视频或音乐了");
             }
             else
             {

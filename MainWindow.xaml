@@ -25,7 +25,7 @@
                            Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
                 <Ellipse Width="6" Height="6" Fill="{StaticResource BrassBrush}"
                          VerticalAlignment="Bottom" Margin="3,0,0,7"/>
-                <TextBlock Text="MomoView v1.1.0" FontSize="12" Foreground="{StaticResource MutedBrush}"
+                <TextBlock Text="MomoView v1.2.0" FontSize="12" Foreground="{StaticResource MutedBrush}"
                            VerticalAlignment="Center" Margin="6,2,20,0"/>
                 <Button Click="OpenFile_Click" ToolTip="打开文件（Ctrl+O）">
                     <StackPanel Orientation="Horizontal">
@@ -133,6 +133,42 @@
                             HorizontalContentAlignment="Stretch"
                             VerticalContentAlignment="Stretch"/>
 
+                    <!-- 音乐封面页（v1.2.0）：mpv 只出声不出画，封面/歌名
+                         用 WPF 显示；全屏同样大图。点击/双击/右键与视频
+                         一致（钩子按查看区矩形判定，VideoHost 藏起）。 -->
+                    <Grid x:Name="AudioPage" Visibility="Collapsed"
+                          Background="{StaticResource ViewerBg}">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Margin="24,24,24,140">
+                            <Border Width="340" Height="340" CornerRadius="12"
+                                    Background="{StaticResource PanelBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                    HorizontalAlignment="Center">
+                                <Grid>
+                                    <Path x:Name="AudioCoverPlaceholder"
+                                          Style="{StaticResource IconStroke}"
+                                          Data="{StaticResource IconMusic}"
+                                          Width="120" Height="120" Stretch="Uniform"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          Stroke="{StaticResource BrassBrush}"/>
+                                    <Image x:Name="AudioCoverImage" Stretch="UniformToFill"
+                                           Visibility="Collapsed">
+                                        <Image.Clip>
+                                            <RectangleGeometry Rect="0,0,340,340" RadiusX="12" RadiusY="12"/>
+                                        </Image.Clip>
+                                    </Image>
+                                </Grid>
+                            </Border>
+                            <TextBlock x:Name="AudioTitleText" FontSize="20" FontWeight="SemiBold"
+                                       HorizontalAlignment="Center" Margin="0,22,0,4"
+                                       TextTrimming="CharacterEllipsis" MaxWidth="720"/>
+                            <TextBlock x:Name="AudioArtistText" FontSize="14"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       HorizontalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" MaxWidth="720"/>
+                        </StackPanel>
+                    </Grid>
+
                     <!-- 空状态 -->
                     <StackPanel x:Name="EmptyState" HorizontalAlignment="Center"
                                 VerticalAlignment="Center">
@@ -147,7 +183,7 @@
                                   StrokeLineJoin="Round"
                                   Data="M 8,62 L 36,34 L 52,50 L 64,40 L 88,62"/>
                         </Canvas>
-                        <TextBlock x:Name="EmptyTitle" Text="把图片、视频或文件夹拖进来"
+                        <TextBlock x:Name="EmptyTitle" Text="把图片、视频、音乐或文件夹拖进来"
                                    FontSize="16" HorizontalAlignment="Center" Margin="0,18,0,6"/>
                         <TextBlock x:Name="EmptyText" Text="也可以从下面打开"
                                    FontSize="13" Foreground="{StaticResource MutedBrush}"

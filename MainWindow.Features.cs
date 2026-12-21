@@ -40,7 +40,7 @@ public partial class MainWindow
         SetStatus(_rotation == 0 ? "已转回正向" : $"已旋转 {_rotation}°（只改显示，不改原文件）");
     }
 
-    /// <summary>取当前画面全分辨率位图（动图取当前帧，CR2 取内嵌预览全尺寸），
+    /// <summary>取当前画面全分辨率位图（动图取当前帧，RAW 取内嵌预览全尺寸），
     /// 并应用当前旋转。复制/壁纸/另存为共用。</summary>
     private async Task<BitmapSource?> GetCurrentBitmapAsync()
     {
@@ -100,7 +100,7 @@ public partial class MainWindow
             }
             else
             {
-                // HEIC/AVIF/WebP/PNG/CR2 预览/旋转后画面：先转存 JPG
+                // HEIC/AVIF/WebP/PNG/RAW 预览/旋转后画面：先转存 JPG
                 var bitmap = await GetCurrentBitmapAsync()
                     ?? throw new InvalidOperationException("没能取到当前画面");
                 wallpaperPath = Path.Combine(AppPaths.DataDir, "wallpaper.jpg");
@@ -278,9 +278,9 @@ public partial class MainWindow
                 var ext = Path.GetExtension(path);
                 var dialog = new SaveFileDialog
                 {
-                    Title = "另存为视频副本（不转码）",
+                    Title = _isAudio ? "另存为音乐副本（不转码）" : "另存为视频副本（不转码）",
                     FileName = Path.GetFileName(path),
-                    Filter = $"视频文件|*{ext}|所有文件|*.*",
+                    Filter = $"{(_isAudio ? "音乐" : "视频")}文件|*{ext}|所有文件|*.*",
                     DefaultExt = ext
                 };
                 if (dialog.ShowDialog(this) != true) return;

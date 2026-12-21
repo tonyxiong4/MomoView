@@ -25,5 +25,12 @@ Check("循环播放贴片尾播放中按播放不重播（是暂停）",
 Check("中段暂停按播放不重播", !PlaybackMath.ShouldRestartOnPlay(false, true, 120, 240));
 Check("中段播放中按播放不重播", !PlaybackMath.ShouldRestartOnPlay(false, false, 120, 240));
 
+// 音乐播完自动下一首（v1.2.0）
+Check("音乐播完进下一首", AudioAdvanceMath.NextIndexAfterEnd(0, 3, false) == 1);
+Check("音乐最后一首停住不绕回", AudioAdvanceMath.NextIndexAfterEnd(2, 3, false) == -1);
+Check("音乐单曲停住", AudioAdvanceMath.NextIndexAfterEnd(0, 1, false) == -1);
+Check("音乐循环开不自动切", AudioAdvanceMath.NextIndexAfterEnd(0, 3, true) == -1);
+Check("音乐空列表停住", AudioAdvanceMath.NextIndexAfterEnd(0, 0, false) == -1);
+
 Console.WriteLine($"播放判定测试：通过 {pass}，失败 {fail}");
 return fail == 0 ? 0 : 1;

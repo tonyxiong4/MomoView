@@ -36,7 +36,7 @@ public static class ImageService
         }
     }
 
-    /// <summary>佳能 CR2/CR3：抽内嵌 JPEG 预览走 Skia 解码，不做 RAW 解码。
+    /// <summary>RAW：抽内嵌 JPEG 预览走 Skia 解码，不做 RAW 解码。
     /// 缩略图（小 maxLongEdge）优先用内嵌小图，快；大图用最大预览。</summary>
     private static DecodedImage DecodeRawPreview(string path, int maxLongEdge)
     {
@@ -74,7 +74,7 @@ public static class ImageService
         var result = codec.GetPixels(target, bitmap.GetPixels());
         if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
             throw new InvalidDataException($"SkiaSharp 解码失败: {result}");
-        // 预览 JPEG 本身带方向就用它的；不带时用 RAW 头里的方向（竖拍 CR2 靠这个摆正）
+        // 预览 JPEG 本身带方向就用它的；不带时用 RAW 头里的方向（竖拍 RAW 靠这个摆正）
         var origin = codec.EncodedOrigin != SKEncodedOrigin.TopLeft
             ? codec.EncodedOrigin
             : fallbackOrientation switch

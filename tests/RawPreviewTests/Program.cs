@@ -170,6 +170,45 @@ internal static class Program
         Check("CR3 PRVW 预览选中", cr3Preview is { Width: 1620, Height: 1080 },
             cr3Preview == null ? "null" : $"{cr3Preview.Width}x{cr3Preview.Height} 来源={cr3Preview.Source}");
 
+        // v1.2.0 通用 RAW：NEF 式 TIFF（无 CR 标识，SubIFD 大预览）
+        var nef = SyntheticCr2();
+        nef[8] = (byte)'N'; nef[9] = (byte)'E'; // 去掉 CR 标识，纯 TIFF 容器
+        Check("NEF TIFF 容器大预览", RawPreview.Extract(nef, true) is { Width: 6240 });
+        Check("NEF TIFF 容器小图", RawPreview.Extract(nef, false) is { Width: 160 });
+
+        // RAF：头 0x54/0x58 大端偏移+长度指向预览 JPEG
+        var rafJpeg = FakeJpeg(1920, 1280, 1500);
+        var raf = new byte[0x80].Concat(rafJpeg).ToArray();
+        System.Text.Encoding.ASCII.GetBytes("FUJIFILMCCD-RAW").CopyTo(raf, 0);
+        void PutBE(byte[] b, int o, int v)
+        { b[o] = (byte)(v >> 24); b[o + 1] = (byte)(v >> 16); b[o + 2] = (byte)(v >> 8); b[o + 3] = (byte)v; }
+        PutBE(raf, 0x54, 0x80); PutBE(raf, 0x58, rafJpeg.Length);
+        Check("RAF 头识别", RawPreview.IsRaf(raf));
+        Check("RAF 预览选中", RawPreview.Extract(raf, true) is { Width: 1920, Height: 1280 });
+
+        // RW2：IIU\0 头 + IFD 里 0x002E JpgFromRaw 偏移
+        var rw2Jpeg = FakeJpeg(1600, 1200, 900);
+        var rb = new Cr2Builder();
+        rb.Ms.Write(new byte[] { (byte)'I', (byte)'I', (byte)'U', 0 }, 0, 4);
+        rb.U32(8);
+        rb.U16(1);
+        rb.Entry(0x002E, 4, 1, 8 + 2 + 12 + 4); // JpgFromRaw 指向 IFD 之后
+        rb.U32(0);
+        rb.Ms.Write(rw2Jpeg, 0, rw2Jpeg.Length);
+        var rw2 = rb.Ms.ToArray();
+        Check("RW2 JpgFromRaw 预览", RawPreview.Extract(rw2, true) is { Width: 1600 });
+
+        // ORF：IIRO 头 + TIFF IFD 大预览（复用 CR2 结构改头）
+        var orf = SyntheticCr2();
+        orf[2] = (byte)'R'; orf[3] = (byte)'O'; orf[8] = 0; orf[9] = 0;
+        Check("ORF 头预览", RawPreview.Extract(orf, true) is { Width: 6240 });
+
+        // X3F：FOVb 头，结构不解析，扫描内嵌 JPEG
+        var x3f = System.Text.Encoding.ASCII.GetBytes("FOVb")
+            .Concat(new byte[64]).Concat(FakeJpeg(1024, 768, 700)).ToArray();
+        Check("X3F 头识别", RawPreview.IsX3f(x3f));
+        Check("X3F 扫描预览", RawPreview.Extract(x3f, true) is { Width: 1024 });
+
         Check("非 RAW 不误报", RawPreview.Extract(new byte[64], true) == null);
 
         Console.WriteLine($"RawPreview 测试: 通过 {_pass}, 失败 {_fail}");

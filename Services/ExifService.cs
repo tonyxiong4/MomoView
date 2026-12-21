@@ -37,6 +37,15 @@ public static class ExifService
         if (fmt != null) sb.AppendLine($"格式：{fmt.ToUpperInvariant()}（{Path.GetExtension(path)}）");
         sb.AppendLine();
 
+        if (MediaTypes.KindOf(path) == MediaKind.Audio)
+        {
+            // 音乐标签由 AudioTags 补进面板（歌名/歌手/专辑），这里只给基本信息
+            if (!string.IsNullOrWhiteSpace(failureNote))
+                sb.AppendLine($"打开失败：{failureNote}");
+            return sb.ToString().TrimEnd();
+        }
+        if (RawPreview.IsRaw(path))
+            sb.AppendLine("说明：RAW 显示的是内嵌 JPEG 预览，非完整 RAW 解码");
         try
         {
             var dirs = ImageMetadataReader.ReadMetadata(path).ToList();
