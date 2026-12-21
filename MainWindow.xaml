@@ -25,7 +25,7 @@
                            Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"/>
                 <Ellipse Width="6" Height="6" Fill="{StaticResource BrassBrush}"
                          VerticalAlignment="Bottom" Margin="3,0,0,7"/>
-                <TextBlock Text="MomoView v1.2.0" FontSize="12" Foreground="{StaticResource MutedBrush}"
+                <TextBlock Text="MomoView v1.2.1" FontSize="12" Foreground="{StaticResource MutedBrush}"
                            VerticalAlignment="Center" Margin="6,2,20,0"/>
                 <Button Click="OpenFile_Click" ToolTip="打开文件（Ctrl+O）">
                     <StackPanel Orientation="Horizontal">
@@ -76,6 +76,8 @@
                             <MenuItem Header="注销关联" Click="Unregister_Click"/>
                             <MenuItem x:Name="ConfirmDeleteMenu" Header="删除前确认" IsCheckable="True"
                                       Click="ConfirmDeleteMenu_Click"/>
+                            <MenuItem x:Name="RememberSessionMenu" Header="记住上次打开的列表" IsCheckable="True"
+                                      Click="RememberSessionMenu_Click"/>
                             <MenuItem x:Name="VideoThumbMenu" Header="视频缩略图"/>
                             <Separator/>
                             <MenuItem Header="打开日志文件夹" Click="OpenLogFolder_Click"/>

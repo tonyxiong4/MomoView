@@ -25,6 +25,17 @@ public sealed class AppSettings
     /// <summary>视频缩略图：true=抽帧画面（默认，后台抽帧缓存 Cache/thumbs），
     /// false=占位图标。主菜单「视频缩略图」二选一，记住状态。</summary>
     public bool VideoThumbFrame { get; set; } = true;
+    /// <summary>视频旋转按文件记忆（v1.2.1）：键=完整路径小写，
+    /// 值=叠加在文件旋转元数据上的顺时针修正角度 90/180/270
+    ///（0 不存）。相机拍倒的视频每条都倒，记住后下次打开
+    /// 直接摆正；文件改名时键跟随迁移（RenameCurrentAsync）。</summary>
+    public Dictionary<string, int> VideoRotations { get; set; } = new();
+    /// <summary>记住上次打开的列表（v1.2.1，默认开）：开启时启动
+    /// 恢复上次文件夹列表+当前文件+视频/音乐播放位置；关闭时
+    /// 启动空白欢迎页。双击新文件打开时以新文件为准。</summary>
+    public bool RememberSession { get; set; } = true;
+    public string? LastFile { get; set; }
+    public double LastPositionSeconds { get; set; }
 
     public static AppSettings Load()
     {

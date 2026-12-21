@@ -27,6 +27,9 @@ public partial class MainWindow : Window
     // 仍为真），区别只在画面换封面页、播完自动下一首。隔离实现，
     // 不动图片/视频既有分支判定。
     private bool _isAudio;
+    // 视频手动旋转（v1.2.1）：叠加在文件旋转元数据上的顺时针
+    // 修正角度 0/90/180/270，按文件记忆在 Settings.VideoRotations
+    private int _videoRotation;
     private string _audioInfoText = "";
     private int _openGeneration;
 
@@ -159,6 +162,7 @@ public partial class MainWindow : Window
         _pollTimer.Tick += PollTimer_Tick;
         _volume = Math.Clamp(_settings.Volume, 0, 100);
         ConfirmDeleteMenu.IsChecked = _settings.ConfirmDelete;
+        RememberSessionMenu.IsChecked = _settings.RememberSession;
         _thumbOpen = _settings.ShowThumbnails; // 缩略图条状态记住，下次恢复
         ImageThumbToggle.IsChecked = _thumbOpen; // 浮层按钮选中态同步（v1.0.3）
         // 启动检查缩略图缓存上限 200MB，超了删最久未用（后台，不挡启动）
@@ -337,12 +341,14 @@ public partial class MainWindow : Window
         var startup = ((App)Application.Current).StartupPaths;
         if (startup.Length > 0)
         {
+            // 双击新文件打开：以新文件为准，不恢复旧列表不串
             OpenPaths(startup);
         }
-        else if (!string.IsNullOrEmpty(_settings.LastFolder) && Directory.Exists(_settings.LastFolder))
+        else if (_settings.RememberSession)
         {
-            OpenPaths(new[] { _settings.LastFolder });
+            RestoreLastSession();
         }
+        // 关「记住上次打开的列表」：启动空白欢迎页，什么都不恢复
 
         if (!_settings.FirstRunPromptDone)
         {
@@ -362,6 +368,70 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>启动恢复上次列表（v1.2.1，默认开）：上次文件夹
+    /// 列表 + 当前文件 + 视频/音乐播放位置。文件已删/移动时
+    /// 优雅降级：文件夹还在就打开列表第一项，文件夹也没了
+    /// 就空白欢迎页，都不报错。</summary>
+    private void RestoreLastSession()
+    {
+        var lastFile = _settings.LastFile;
+        if (!string.IsNullOrEmpty(lastFile) && File.Exists(lastFile)
+            && MediaTypes.IsMedia(lastFile))
+        {
+            var folder = Path.GetDirectoryName(Path.GetFullPath(lastFile));
+            if (folder == null) return;
+            // 位置恢复走既有 pending-seek（时长出来后 seek，
+            // 恢复后暂停停在那一帧，不自动出声吓人）
+            if (MediaTypes.KindOf(lastFile) != MediaKind.Image
+                && _settings.LastPositionSeconds > 3)
+            {
+                _pendingSeekSeconds = _settings.LastPositionSeconds;
+                _pendingSeekPaused = true;
+                _restoringSession = true;
+            }
+            LoadFolder(folder, openFirst: false, selectFile: lastFile);
+            Log.Write($"[会话] 恢复上次列表 {folder} 当前 {Path.GetFileName(lastFile)}"
+                      + (_pendingSeekSeconds is { } pos ? $" 位置 {pos:0}s" : ""));
+            return;
+        }
+        if (!string.IsNullOrEmpty(_settings.LastFolder)
+            && Directory.Exists(_settings.LastFolder))
+        {
+            Log.Write("[会话] 上次文件已不在，降级打开上次文件夹列表");
+            OpenPaths(new[] { _settings.LastFolder });
+        }
+    }
+
+    private bool _restoringSession;
+    private DateTime _lastSessionSave = DateTime.MinValue;
+
+    /// <summary>保存当前会话（文件+位置）。打开文件、播放中
+    /// 每约 5 秒、退出时调用；关开关时不写新会话。</summary>
+    private void SaveSession(double? positionSeconds = null)
+    {
+        if (!_settings.RememberSession) return;
+        var path = CurrentPath;
+        if (path == null) return;
+        _settings.LastFile = path;
+        _settings.LastFolder = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (positionSeconds is { } pos && pos >= 0)
+            _settings.LastPositionSeconds = pos;
+        _settings.Save();
+        _lastSessionSave = DateTime.Now;
+    }
+
+    private void RememberSessionMenu_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.RememberSession = RememberSessionMenu.IsChecked == true;
+        if (_settings.RememberSession) SaveSession(
+            _isVideo && _mpv is { IsInitialized: true }
+                ? _mpv.GetDouble("time-pos") : null);
+        else _settings.Save();
+        SetStatus(_settings.RememberSession
+            ? "已开：下次启动恢复上次列表和位置"
+            : "已关：下次启动空白欢迎页");
+    }
+
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _boundsSaveTimer.Stop();
@@ -369,6 +439,9 @@ public partial class MainWindow : Window
         _settings.Volume = _volume;
         _settings.ShowThumbnails = _thumbOpen;
         _settings.Save();
+        if (_isVideo && _mpv is { IsInitialized: true }
+            && !_mpv.GetBool("eof-reached"))
+            SaveSession(_mpv.GetDouble("time-pos"));
         _toast?.Close();
         _bar?.Close();
         _edgePrevWin?.Close();
@@ -591,6 +664,7 @@ public partial class MainWindow : Window
         FileNameText.Text = $"{Path.GetFileName(path)}   {_index + 1} / {_files.Count}";
         Title = Path.GetFileName(path); // 标题只留文件名，版本号在顶栏小字/关于里
         HighlightThumbnails();
+        if (!_restoringSession) SaveSession(0); // 新打开文件位置归零记
         RetryFailedThumb(path); // 切到抽帧失败过的视频，重试一次缩略图
         Log.Write($"打开 {path}");
         // EXIF 面板先换成当前文件的基本信息，绝不残留上一张；完整 EXIF 随后补上
@@ -643,6 +717,10 @@ public partial class MainWindow : Window
                 // 音乐不出画（vo=null 省解码），视频恢复 gpu-next；
                 // 切换只在打开时设，不影响播放中行为
                 _mpv.SetProperty("vo", _isAudio ? "null" : "gpu-next");
+                // 视频旋转：按文件记忆的角度在 LoadFile 前设好，
+                // 不先闪一帧倒的；音乐守卫恒 0（封面页不转）
+                _videoRotation = _isAudio ? 0 : SavedVideoRotation(path);
+                _mpv.SetProperty("video-rotate", _videoRotation.ToString());
                 _mpv.LoadFile(path);
                 if (_isAudio) _ = UpdateAudioTagsAsync(path, generation);
                 _ = Dispatcher.InvokeAsync(() => SyncVideoHost(log: true),
@@ -1847,7 +1925,7 @@ public partial class MainWindow : Window
         // 缓存上限检查：正在显示的这批缓存受保护不删（v0.8.3）
         var protectedCaches = new HashSet<string>(
             items.Where(p => MediaTypes.KindOf(p) == MediaKind.Video)
-                 .Select(VideoThumbs.CacheFileFor),
+                 .Select(p => VideoThumbs.CacheFileFor(p, SavedVideoRotation(p))),
             StringComparer.OrdinalIgnoreCase);
         _ = Task.Run(() => VideoThumbs.TrimCache(protectedCaches));
     }
@@ -2010,7 +2088,8 @@ public partial class MainWindow : Window
             if (!_settings.VideoThumbFrame) return;
             try
             {
-                var cache = await VideoThumbs.GetAsync(path, priority, allowRetry);
+                var cache = await VideoThumbs.GetAsync(path, priority, allowRetry,
+                    SavedVideoRotation(path));
                 if (cache == null || token.IsCancellationRequested) return;
                 var frame = await Task.Run(
                     () => ImageService.DecodeThumbnail(cache), token);
@@ -2171,7 +2250,7 @@ public partial class MainWindow : Window
     {
         if (!_settings.VideoThumbFrame) return;
         if (MediaTypes.KindOf(path) != MediaKind.Video) return;
-        if (!VideoThumbs.HasFailed(path)) return;
+        if (!VideoThumbs.HasFailed(path, SavedVideoRotation(path))) return;
         if (_stripItems.TryGetValue(path, out var strip)
             && _wallItems.TryGetValue(path, out var wall))
             _ = LoadThumbnailAsync(path, strip, wall,
@@ -2183,7 +2262,7 @@ public partial class MainWindow : Window
     {
         if (!_settings.VideoThumbFrame) return;
         foreach (var path in _files.Take(MaxThumbnails))
-            if (VideoThumbs.HasFailed(path))
+            if (VideoThumbs.HasFailed(path, SavedVideoRotation(path)))
                 RetryFailedThumb(path);
     }
 
@@ -2472,6 +2551,73 @@ public partial class MainWindow : Window
         }
     }
 
+
+    // ---------- 视频旋转（v1.2.1） ----------
+    // mpv video-rotate 语义（手册）：顺时针角度，只支持 90° 步进，
+    // 数值与文件 rotation 元数据相加（0=按元数据摆正，no=完全不转）。
+    // 所以这里存的是「元数据摆正之后再转多少」的修正量：相机视频
+    // 倒着选 180 扶正，元数据本来对的保持 0。硬解不受影响
+    // （旋转在 VO 渲染阶段做，不回退软解）；字幕由 mpv 按旋转后
+    // 画面排版，方向跟随画面；截图走 screenshot-to-file video 模式
+    // 取滤镜链末端画面，带旋转（真机验收项）；缩略图抽帧实例同样
+    // 设 video-rotate，条/墙缩略图跟随旋转（缓存键含角度）。
+
+    private int SavedVideoRotation(string path) =>
+        _settings.VideoRotations.TryGetValue(VideoRotation.KeyFor(path), out var deg)
+            ? VideoRotation.Normalize(deg) : 0;
+
+    private void RotateVideo(int delta) =>
+        SetVideoRotation(VideoRotation.Step(_videoRotation, delta));
+
+    private void SetVideoRotation(int degrees)
+    {
+        if (!_isVideo || _isAudio || CurrentPath == null) return;
+        _videoRotation = VideoRotation.Normalize(degrees);
+        _mpv?.SetProperty("video-rotate", _videoRotation.ToString());
+        // 按文件记忆：0 不存（删键），非 0 存角度；上限防设置无限涨
+        var key = VideoRotation.KeyFor(CurrentPath);
+        if (_videoRotation == 0) _settings.VideoRotations.Remove(key);
+        else _settings.VideoRotations[key] = _videoRotation;
+        if (_settings.VideoRotations.Count > 1000)
+            foreach (var old in _settings.VideoRotations.Keys.Take(
+                         _settings.VideoRotations.Count - 1000).ToList())
+                _settings.VideoRotations.Remove(old);
+        _settings.Save();
+        _lastVideoLayoutLog = null; // 旋转后宽高互换，布局日志重记对照居中
+        SyncVideoHost(log: true);
+        SetStatus(_videoRotation == 0
+            ? "画面已转回正向"
+            : $"画面已旋转 {_videoRotation}°（按文件记住，只改显示）");
+        Log.Write($"[视频旋转] {Path.GetFileName(CurrentPath)} -> {_videoRotation}°");
+        // 当前文件缩略图按新角度重抽刷新（占位模式不动）
+        if (_settings.VideoThumbFrame
+            && _stripItems.TryGetValue(CurrentPath, out var strip)
+            && _wallItems.TryGetValue(CurrentPath, out var wall))
+            _ = LoadThumbnailAsync(CurrentPath, strip, wall,
+                new SemaphoreSlim(4), CancellationToken.None,
+                priority: 0, allowRetry: true);
+    }
+
+    /// <summary>「旋转画面」子菜单：0/90/180/270 选角度带勾，
+    /// 右键菜单与胶囊「…」更多菜单共用，勾选态实时。</summary>
+    private MenuItem BuildVideoRotationSubMenu()
+    {
+        var sub = new MenuItem { Header = "旋转画面" };
+        foreach (var deg in VideoRotation.Angles)
+        {
+            var captured = deg;
+            var gesture = deg == 90 ? "R" : null;
+            sub.Items.Add(MakeMenuItem(
+                deg == 0 ? "正向（0°）" : $"顺时针 {deg}°", gesture,
+                () => SetVideoRotation(captured),
+                checkable: true, isChecked: _videoRotation == deg));
+        }
+        sub.Items.Add(new Separator());
+        sub.Items.Add(MakeMenuItem("向右旋转 90°", "R", () => RotateVideo(90)));
+        sub.Items.Add(MakeMenuItem("向左旋转 90°", "Shift+R", () => RotateVideo(-90)));
+        return sub;
+    }
+
     /// <summary>悬浮条「更多」菜单：逐帧、循环、截图、缩略图条等低频功能收在这里。</summary>
     private void RebuildMoreMenu()
     {
@@ -2493,6 +2639,7 @@ public partial class MainWindow : Window
             Add("逐帧后退（,）", () => FrameBack_Click(this, new RoutedEventArgs()));
             Add("逐帧前进（.）", () => FrameStep_Click(this, new RoutedEventArgs()));
         }
+        if (!_isAudio) menu.Items.Add(BuildVideoRotationSubMenu());
         Add("循环播放", () =>
         {
             LoopMenu.IsChecked = LoopMenu.IsChecked != true;
@@ -2787,6 +2934,11 @@ public partial class MainWindow : Window
         if (_mpv is not { IsInitialized: true } || !_isVideo) return;
         var pos = _mpv.GetDouble("time-pos");
         var duration = _mpv.GetDouble("duration");
+        // 播放位置每约 5 秒存一次（崩溃/强杀也不丢太多），
+        // 播完不存片尾位置（下次从头，免得一打开就停最后一帧）
+        if (!_mpv.GetBool("eof-reached") && pos > 0
+            && DateTime.Now - _lastSessionSave > TimeSpan.FromSeconds(5))
+            SaveSession(pos);
         var paused = _mpv.GetBool("pause");
         if (paused != _paused)
         {
@@ -2826,9 +2978,10 @@ public partial class MainWindow : Window
         if (_pendingSeekSeconds is { } seekTo && duration > 0)
         {
             _pendingSeekSeconds = null;
-            _mpv.Command("seek", seekTo.ToString("0.###",
+            _mpv.Command("seek", Math.Min(seekTo, Math.Max(0, duration - 1)).ToString("0.###",
                 System.Globalization.CultureInfo.InvariantCulture), "absolute", "exact");
             if (_pendingSeekPaused) _mpv.SetProperty("pause", "yes");
+            _restoringSession = false;
         }
 
         // 字幕轨变化时记录并按轨类型重申字号（ASS 走 sub-scale，SRT/VTT 走 sub-font-size）
@@ -2922,7 +3075,7 @@ public partial class MainWindow : Window
     private void About_Click(object sender, RoutedEventArgs e)
     {
         MessageBox.Show(this,
-            "桃映 MomoView v1.2.0\n图片、视频、音乐综合浏览器，便携版。\n\n" +
+            "桃映 MomoView v1.2.1\n图片、视频、音乐综合浏览器，便携版。\n\n" +
             "视频引擎 libmpv，图片 SkiaSharp + Magick.NET，全部免费组件。\n" +
             "使用说明与快捷键表见程序文件夹里的《使用说明.txt》。",
             "关于桃映", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -3417,6 +3570,7 @@ public partial class MainWindow : Window
             foreach (var item in BuildSubtitleMenuItems()) subtitle.Items.Add(item);
             menu.Items.Add(subtitle);
         }
+        if (!_isAudio) menu.Items.Add(BuildVideoRotationSubMenu());
         menu.Items.Add(MakeMenuItem("循环播放", null, ToggleLoop,
             checkable: true, isChecked: LoopMenu.IsChecked == true));
         if (!_isAudio)
@@ -3538,6 +3692,9 @@ public partial class MainWindow : Window
                 else Move(1);
                 break;
             case Key.F: ToggleFullscreen(); break;
+            case Key.R when _isVideo && !_isAudio:
+                RotateVideo((modifiers & ModifierKeys.Shift) != 0 ? -90 : 90);
+                break;
             case Key.R when !_isVideo && PhotoImage.Source != null:
                 RotateImage((modifiers & ModifierKeys.Shift) != 0 ? -90 : 90);
                 break;

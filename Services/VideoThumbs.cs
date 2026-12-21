@@ -20,19 +20,23 @@ public static class VideoThumbs
     // ---------- 纯函数（单元测试覆盖） ----------
 
     /// <summary>缓存键：完整路径 + 文件大小 + 修改时间哈希，文件变了自动失效。</summary>
-    public static string CacheKey(string path, long size, long mtimeTicks)
+    public static string CacheKey(string path, long size, long mtimeTicks,
+        int rotation = 0)
     {
-        var raw = $"{Path.GetFullPath(path).ToLowerInvariant()}|{size}|{mtimeTicks}";
+        // 旋转角度进缓存键（v1.2.1 缩略图跟随旋转）；0 不拼后缀，
+        // 旧缓存键不变，不让已有缓存整体失效
+        var raw = $"{Path.GetFullPath(path).ToLowerInvariant()}|{size}|{mtimeTicks}"
+                  + (rotation == 0 ? "" : $"|rot{rotation}");
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))
             .ToLowerInvariant()[..32];
     }
 
-    public static string CacheFileFor(string path)
+    public static string CacheFileFor(string path, int rotation = 0)
     {
         var info = new FileInfo(path);
         var key = info.Exists
-            ? CacheKey(path, info.Length, info.LastWriteTimeUtc.Ticks)
-            : CacheKey(path, 0, 0);
+            ? CacheKey(path, info.Length, info.LastWriteTimeUtc.Ticks, rotation)
+            : CacheKey(path, 0, 0, rotation);
         return Path.Combine(AppPaths.ThumbCacheDir, key + ".jpg");
     }
 
@@ -129,17 +133,21 @@ public static class VideoThumbs
         new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, (DateTime At, int Attempts, string Reason)> Failed =
         new(StringComparer.OrdinalIgnoreCase);
-    private static readonly List<(string Path, string Cache, int Priority,
+    private static readonly List<(string Path, string Cache, int Priority, int Rotation,
         TaskCompletionSource<string?> Done)> Queue = new();
     private static readonly Stack<ThumbMpv> Pool = new();
     private static int _running;
     private static bool _shutdown;
 
     /// <summary>该文件上次抽帧是否失败过（调用方决定要不要重试）。</summary>
-    public static bool HasFailed(string path)
+    public static bool HasFailed(string path, int rotation = 0)
     {
-        lock (Gate) return Failed.ContainsKey(path);
+        lock (Gate) return Failed.ContainsKey(FlightKey(path, rotation));
     }
+
+    // 去重/失败记录按「文件+角度」：同文件转了角度是另一张缩略图
+    private static string FlightKey(string path, int rotation) =>
+        rotation == 0 ? path : $"{path}|rot{rotation}";
 
     /// <summary>拿缩略图缓存文件路径；命中缓存直接返回，未命中排队抽帧。
     /// 同一文件并发请求去重共用一个任务；失败返回 null（调用方留占位）。
@@ -147,9 +155,10 @@ public static class VideoThumbs
     /// allowRetry：条/墙再次可见或切到该文件时传 true，失败过也重试一次；
     /// 不传时失败后冷却 30 秒内直接回占位，免得反复抽坏文件。</summary>
     public static Task<string?> GetAsync(string path, int priority = 0,
-        bool allowRetry = false)
+        bool allowRetry = false, int rotation = 0)
     {
-        var cache = CacheFileFor(path);
+        var cache = CacheFileFor(path, rotation);
+        var flightKey = FlightKey(path, rotation);
         if (File.Exists(cache))
         {
             try
@@ -164,14 +173,14 @@ public static class VideoThumbs
         lock (Gate)
         {
             if (_shutdown) return Task.FromResult<string?>(null);
-            if (InFlight.TryGetValue(path, out var existing)) return existing;
-            if (Failed.TryGetValue(path, out var f)
+            if (InFlight.TryGetValue(flightKey, out var existing)) return existing;
+            if (Failed.TryGetValue(flightKey, out var f)
                 && !allowRetry && DateTime.Now - f.At < RetryCooldown)
                 return Task.FromResult<string?>(null);
             var done = new TaskCompletionSource<string?>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
-            Queue.Add((path, cache, priority, done));
-            InFlight[path] = done.Task;
+            Queue.Add((path, cache, priority, rotation, done));
+            InFlight[flightKey] = done.Task;
             PumpLocked();
             return done.Task;
         }
@@ -188,13 +197,14 @@ public static class VideoThumbs
             var item = Queue[best];
             Queue.RemoveAt(best);
             _running++;
-            _ = Task.Run(() => ExtractQueued(item.Path, item.Cache, item.Done));
+            _ = Task.Run(() => ExtractQueued(item.Path, item.Cache, item.Rotation, item.Done));
         }
     }
 
-    private static void ExtractQueued(string path, string cache,
+    private static void ExtractQueued(string path, string cache, int rotation,
         TaskCompletionSource<string?> done)
     {
+        var flightKey = FlightKey(path, rotation);
         string? result = null;
         try
         {
@@ -205,12 +215,12 @@ public static class VideoThumbs
             else
             {
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                var (ok, reason) = ExtractFrame(path, cache);
+                var (ok, reason) = ExtractFrame(path, cache, rotation);
                 sw.Stop();
                 if (ok && File.Exists(cache))
                 {
                     result = cache;
-                    lock (Gate) Failed.Remove(path);
+                    lock (Gate) Failed.Remove(flightKey);
                     Log.Write($"[缩略图] 成功 {Path.GetFileName(path)} " +
                               $"耗时 {sw.Elapsed.TotalSeconds:0.0}s");
                     TrimCache(new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -220,9 +230,9 @@ public static class VideoThumbs
                 {
                     lock (Gate)
                     {
-                        var attempts = Failed.TryGetValue(path, out var f)
+                        var attempts = Failed.TryGetValue(flightKey, out var f)
                             ? f.Attempts + 1 : 1;
-                        Failed[path] = (DateTime.Now, attempts, reason);
+                        Failed[flightKey] = (DateTime.Now, attempts, reason);
                     }
                     Log.Write($"[缩略图] 失败 {Path.GetFileName(path)} " +
                               $"原因：{reason}（切到该文件或重开缩略图条/墙会重试）");
@@ -234,9 +244,9 @@ public static class VideoThumbs
             var reason = ex is IOException ? "文件占用或缓存写入失败" : ex.Message;
             lock (Gate)
             {
-                var attempts = Failed.TryGetValue(path, out var f)
+                var attempts = Failed.TryGetValue(flightKey, out var f)
                     ? f.Attempts + 1 : 1;
-                Failed[path] = (DateTime.Now, attempts, reason);
+                Failed[flightKey] = (DateTime.Now, attempts, reason);
             }
             Log.Write($"[缩略图] 失败 {Path.GetFileName(path)} 原因：{reason}");
         }
@@ -244,7 +254,7 @@ public static class VideoThumbs
         {
             lock (Gate)
             {
-                InFlight.Remove(path);
+                InFlight.Remove(flightKey);
                 _running--;
                 PumpLocked();
             }
@@ -264,7 +274,8 @@ public static class VideoThumbs
 
     // ---------- 抽帧（后台线程执行，并发 2） ----------
 
-    private static (bool Ok, string Reason) ExtractFrame(string path, string cache)
+    private static (bool Ok, string Reason) ExtractFrame(string path, string cache,
+        int rotation = 0)
     {
         if (!File.Exists(path)) return (false, "文件不存在");
         Directory.CreateDirectory(AppPaths.ThumbCacheDir);
@@ -275,7 +286,7 @@ public static class VideoThumbs
             // 临时名带线程号，并发 2 抽同一缓存键也不会互踩
             var tmp = cache + $".tmp{Environment.CurrentManagedThreadId}.jpg";
             try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
-            var (ok, reason) = mpv.Extract(path, tmp);
+            var (ok, reason) = mpv.Extract(path, tmp, rotation);
             if (!ok) return (false, reason);
             if (!File.Exists(tmp) || new FileInfo(tmp).Length == 0)
                 return (false, "截图文件为空（解码失败）");
@@ -365,9 +376,13 @@ public static class VideoThumbs
             return true;
         }
 
-        public (bool Ok, string Reason) Extract(string path, string outFile)
+        public (bool Ok, string Reason) Extract(string path, string outFile,
+            int rotation = 0)
         {
             if (!EnsureInit()) return (false, "抽帧引擎初始化失败");
+            // 缩略图跟随按文件记忆的旋转角度（v1.2.1）：与播放
+            // 同一 video-rotate 语义（叠加元数据），LoadFile 前设
+            mpv_set_property_string(_ctx, "video-rotate", rotation.ToString());
             Command("loadfile", path, "replace");
             // 等文件打开：时长和画面尺寸都出来了才 seek
             var duration = 0.0;

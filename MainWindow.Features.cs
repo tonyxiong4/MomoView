@@ -474,6 +474,12 @@ public partial class MainWindow
             return;
         }
         Log.Write($"改名: {path} -> {newPath}");
+        // 视频旋转记忆键跟随改名迁移（v1.2.1），改完仍摆正
+        if (_settings.VideoRotations.Remove(VideoRotation.KeyFor(path), out var deg))
+        {
+            _settings.VideoRotations[VideoRotation.KeyFor(newPath)] = deg;
+            _settings.Save();
+        }
         _files[_index] = newPath;
         RebuildThumbnails();
         if (wasVideo)
